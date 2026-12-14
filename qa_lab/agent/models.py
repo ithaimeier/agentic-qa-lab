@@ -1,0 +1,73 @@
+"""Records an exploration run produces: the action log, findings and the run report."""
+
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Severity = Literal["critical", "major", "minor"]
+Category = Literal["functional", "calculation", "validation", "crash", "api", "ai-output", "ui"]
+VerificationStatus = Literal["confirmed", "not-reproduced", "unverified"]
+
+
+class Action(BaseModel):
+    """One tool call the agent made. Replayable actions rebuild the state a finding was seen in."""
+
+    index: int
+    tool: str
+    input: dict[str, Any]
+    ok: bool
+    result: str
+
+    @property
+    def replayable(self) -> bool:
+        return self.ok and self.tool in {"navigate", "click", "fill", "press", "go_back", "api_request"}
+
+
+class FindingReport(BaseModel):
+    """What the agent fills in through the `report_finding` tool."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str
+    severity: Severity
+    category: Category
+    steps_to_reproduce: list[str]
+    expected: str
+    actual: str
+
+
+class Finding(FindingReport):
+    id: str
+    after_action: int = Field(description="Number of actions taken when the finding was reported")
+    signals: list[str] = Field(default_factory=list)
+    screenshot: str | None = None
+    verification: VerificationStatus = "unverified"
+    verification_note: str = ""
+
+
+class RunStats(BaseModel):
+    steps: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float | None = None
+    duration_s: float = 0.0
+    stopped_because: str = ""
+
+
+class RunReport(BaseModel):
+    charter: str
+    faults: list[str]
+    model: str
+    findings: list[Finding]
+    actions: list[Action]
+    signals: list[str]
+    summary: str
+    stats: RunStats
+
+    @property
+    def confirmed(self) -> list[Finding]:
+        return [finding for finding in self.findings if finding.verification == "confirmed"]
