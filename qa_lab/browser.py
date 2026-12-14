@@ -1,0 +1,214 @@
+"""A Playwright browser session the agent drives through tools, plus passive oracles.
+
+The agent acts by accessible role and name (what a screen-reader user would use) and
+observes through the page's accessibility tree, not raw HTML or CSS selectors. Console
+errors, uncaught exceptions and failed or 5xx requests are collected on every page and
+handed to the agent as signals, so crashes are noticed even when the agent is not
+looking for them.
+"""
+
+from __future__ import annotations
+
+from contextlib import suppress
+from dataclasses import dataclass
+from pathlib import Path
+from types import TracebackType
+from typing import Literal
+from urllib.parse import urlparse
+
+from playwright.sync_api import (
+    Browser,
+    BrowserContext,
+    ConsoleMessage,
+    Page,
+    Playwright,
+    Request,
+    Response,
+    sync_playwright,
+)
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+FAULT_COOKIE = "qa_faults"
+SNAPSHOT_LIMIT = 8000
+BODY_LIMIT = 4000
+ACTION_TIMEOUT_MS = 5000
+SETTLE_TIMEOUT_MS = 3000
+
+
+class ActionError(Exception):
+    """An action the agent asked for could not be performed; the message goes back to the agent."""
+
+
+@dataclass(frozen=True)
+class Signal:
+    kind: Literal["console-error", "page-error", "http-5xx", "request-failed"]
+    detail: str
+    url: str
+
+    def describe(self) -> str:
+        return f"[{self.kind}] {self.detail} (at {self.url})"
+
+
+class BrowserSession:
+    """One isolated browser context against the app under test, optionally with seeded faults."""
+
+    def __init__(
+        self,
+        base_url: str,
+        faults: tuple[str, ...] = (),
+        headless: bool = True,
+        trace_path: Path | None = None,
+        browser: Browser | None = None,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.faults = faults
+        self.headless = headless
+        self.trace_path = trace_path
+        self.signals: list[Signal] = []
+        self._seen = 0
+        self._pw: Playwright | None = None
+        self._browser: Browser | None = browser
+        self._owns_browser = browser is None
+        self._context: BrowserContext | None = None
+        self._page: Page | None = None
+
+    def __enter__(self) -> BrowserSession:
+        if self._owns_browser:
+            self._pw = sync_playwright().start()
+            self._browser = self._pw.chromium.launch(headless=self.headless)
+        assert self._browser is not None
+        self._context = self._browser.new_context(
+            base_url=self.base_url, viewport={"width": 1280, "height": 900}
+        )
+        self._context.set_default_timeout(ACTION_TIMEOUT_MS)
+        if self.faults:
+            self._context.add_cookies(
+                [{"name": FAULT_COOKIE, "value": ",".join(self.faults), "url": self.base_url}]
+            )
+        if self.trace_path:
+            self._context.tracing.start(screenshots=True, snapshots=True)
+        self._page = self._context.new_page()
+        self._watch(self._page)
+        return self
+
+    def __exit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None, tb: TracebackType | None
+    ) -> None:
+        if self._context is not None:
+            if self.trace_path:
+                self.trace_path.parent.mkdir(parents=True, exist_ok=True)
+                self._context.tracing.stop(path=str(self.trace_path))
+            self._context.close()
+        if self._owns_browser and self._browser is not None:
+            self._browser.close()
+        if self._pw is not None:
+            self._pw.stop()
+
+    @property
+    def page(self) -> Page:
+        if self._page is None:
+            raise RuntimeError("BrowserSession used outside its `with` block")
+        return self._page
+
+    def _watch(self, page: Page) -> None:
+        origin = urlparse(self.base_url).netloc
+
+        def on_console(message: ConsoleMessage) -> None:
+            if message.type == "error":
+                self.signals.append(Signal("console-error", message.text[:300], page.url))
+
+        def on_page_error(error: PlaywrightError) -> None:
+            self.signals.append(Signal("page-error", str(error)[:300], page.url))
+
+        def on_response(response: Response) -> None:
+            if response.status >= 500 and urlparse(response.url).netloc == origin:
+                self.signals.append(
+                    Signal(
+                        "http-5xx", f"{response.request.method} {response.url} -> {response.status}", page.url
+                    )
+                )
+
+        def on_request_failed(request: Request) -> None:
+            failure = request.failure or ""
+            if urlparse(request.url).netloc == origin and "ERR_ABORTED" not in failure:
+                self.signals.append(
+                    Signal("request-failed", f"{request.method} {request.url}: {failure}", page.url)
+                )
+
+        page.on("console", on_console)
+        page.on("pageerror", on_page_error)
+        page.on("response", on_response)
+        page.on("requestfailed", on_request_failed)
+
+    def new_signals(self) -> list[Signal]:
+        fresh = self.signals[self._seen :]
+        self._seen = len(self.signals)
+        return fresh
+
+    def _settle(self) -> None:
+        # Pages fetch the review and summary after first render; let those requests finish
+        # so the next observation reflects the result of the action, not a loading state.
+        with suppress(PlaywrightTimeout):
+            self.page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+
+    def navigate(self, path: str) -> None:
+        if not path.startswith("/"):
+            raise ActionError("Only paths on the app under test are allowed, e.g. '/cart'.")
+        self.page.goto(path)
+        self._settle()
+
+    def go_back(self) -> None:
+        self.page.go_back()
+        self._settle()
+
+    def click(self, role: str, name: str, exact: bool = True, nth: int | None = None) -> None:
+        locator = self.page.get_by_role(role, name=name, exact=exact)  # type: ignore[arg-type]
+        count = locator.count()
+        if count == 0:
+            raise ActionError(f'No {role} named "{name}" on the page. Take a snapshot to see what is there.')
+        if count > 1 and nth is None:
+            raise ActionError(f'{count} {role}s are named "{name}". Pass nth (0-based) to pick one.')
+        try:
+            locator.nth(nth or 0).click()
+        except PlaywrightTimeout as error:
+            raise ActionError(
+                f'{role} "{name}" could not be clicked: {error.message.splitlines()[0]}'
+            ) from error
+        self._settle()
+
+    def fill(self, label: str, value: str) -> None:
+        field = self.page.get_by_label(label, exact=True)
+        if field.count() != 1:
+            raise ActionError(f'Expected one field labelled "{label}", found {field.count()}.')
+        field.fill(value)
+
+    def press(self, key: str) -> None:
+        self.page.keyboard.press(key)
+        self._settle()
+
+    def snapshot(self) -> str:
+        tree = self.page.locator("body").aria_snapshot()
+        if len(tree) > SNAPSHOT_LIMIT:
+            tree = tree[:SNAPSHOT_LIMIT] + "\n… (truncated)"
+        return f"URL: {self.page.url}\nTitle: {self.page.title()}\n\n{tree}"
+
+    def api_request(self, method: str, path: str, body_text: str | None = None) -> tuple[int, str]:
+        """Calls the app's API with the session's cookies; the body is sent verbatim so it can be malformed."""
+        if not path.startswith("/api/"):
+            raise ActionError("api_request only calls the app's own /api/ routes.")
+        if self._context is None:
+            raise RuntimeError("BrowserSession used outside its `with` block")
+        response = self._context.request.fetch(
+            path,
+            method=method,
+            data=body_text,
+            headers={"Content-Type": "application/json"} if body_text is not None else None,
+            fail_on_status_code=False,
+        )
+        text = response.text()
+        return response.status, text[:BODY_LIMIT]
+
+    def screenshot(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.page.screenshot(path=str(path), full_page=True)
