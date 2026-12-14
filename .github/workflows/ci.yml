@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types, unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run pytest tests/unit
+
+  app-tests:
+    name: Deterministic suite, AI evals, fault matrix
+    runs-on: ubuntu-latest
+    needs: checks
+    env:
+      QA_BASE_URL: http://localhost:3000
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sut/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build and start the app under test
+        working-directory: sut
+        run: |
+          npm ci
+          npm run build
+          npx next start -p 3000 > ../sut.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf http://localhost:3000/api/products > /dev/null; do sleep 1; done'
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      - name: API, end-to-end, BDD and agent-harness tests
+        run: uv run pytest tests --tracing=retain-on-failure --output=test-results
+      - name: AI output eval gate (deterministic checks and consistency)
+        run: uv run qa-lab eval
+      - name: Fault matrix (scripted suite against each seeded fault)
+        run: uv run qa-lab bench --suite --output reports/bench-suite.md
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-test-results
+          path: |
+            test-results/
+            reports/
+            sut.log
+          retention-days: 7

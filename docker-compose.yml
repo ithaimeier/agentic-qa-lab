@@ -1,0 +1,15 @@
+# Runs the app under test. Set SUMMARIZER=claude and ANTHROPIC_API_KEY to use a live model
+# for the AI review summaries; by default the hand-written reference summaries are served.
+services:
+  sut:
+    build: ./sut
+    ports:
+      - "3000:3000"
+    environment:
+      SUMMARIZER: ${SUMMARIZER:-offline}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      FAULTS: ${FAULTS:-}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/products"]
+      interval: 5s
+      retries: 12

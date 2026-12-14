@@ -1,0 +1,60 @@
+name: Agent benchmark
+
+# Real model calls cost money, so this runs only when started by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      faults:
+        description: Comma-separated fault ids (empty = all)
+        required: false
+        default: ""
+      repeats:
+        description: Runs per fault
+        required: false
+        default: "1"
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      QA_BASE_URL: http://localhost:3000
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sut/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build and start the app under test
+        working-directory: sut
+        run: |
+          npm ci
+          npm run build
+          npx next start -p 3000 > ../sut.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf http://localhost:3000/api/products > /dev/null; do sleep 1; done'
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      - name: Calibrate the faithfulness judge
+        run: uv run qa-lab calibrate-judge | tee reports-judge.md
+      - name: AI output evals with the judge
+        run: uv run qa-lab eval --judge
+        continue-on-error: true
+      - name: Agent benchmark
+        run: >
+          uv run qa-lab bench --agent --suite --yes
+          --repeats "${{ inputs.repeats }}"
+          ${{ inputs.faults && format('--faults {0}', inputs.faults) || '' }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-bench
+          path: |
+            runs/
+            reports/
+            reports-judge.md
+          retention-days: 14
