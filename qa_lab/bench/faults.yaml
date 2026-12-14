@@ -1,0 +1,40 @@
+# Seeded faults in the app under test (sut/src/lib/faults.ts must list the same ids).
+# `charter` is the exploration charter whose scope covers the fault; `symptom` is what a
+# correct bug report describes, used by the matcher to decide whether a finding found it.
+faults:
+  - id: cart-subtotal-qty3
+    charter: cart
+    symptom: With a quantity of 3 or more, the cart charges only 2 units, so the line total, subtotal and total are too low.
+  - id: checkout-tax-mismatch
+    charter: checkout
+    symptom: Checkout computes tax at 8% instead of 10%, so its tax and total differ from the cart's.
+  - id: zip-validation-skipped
+    charter: checkout
+    symptom: Checkout and the orders API accept an empty or invalid ZIP code and the order goes through.
+  - id: remove-removes-first
+    charter: cart
+    symptom: With several items in the cart, clicking Remove on one item removes a different item (the first one).
+  - id: quantity-zero-kept
+    charter: cart
+    symptom: Decreasing a quantity from 1 leaves the line in the cart with quantity 0 instead of removing it.
+  - id: cart-not-cleared
+    charter: checkout
+    symptom: After a successful order the cart still contains the purchased items.
+  - id: orders-500-backpack
+    charter: checkout
+    symptom: Ordering the Laptop Backpack fails; POST /api/orders returns HTTP 500 and checkout shows an error.
+  - id: product-page-crash
+    charter: product-pages
+    symptom: The Wireless Mouse product page (/products/prod-5) crashes with a client-side error instead of rendering.
+  - id: ai-hallucinated-claim
+    charter: product-pages
+    symptom: The AI review summary claims a 3-year warranty that the video transcript never mentions.
+  - id: ai-timestamps-out-of-range
+    charter: product-pages
+    symptom: The AI summary lists a key moment at a time after the end of the video.
+  - id: ai-unstable-output
+    charter: product-pages
+    symptom: The AI summary changes between loads; the overall sentiment and the listed pros differ from one request to the next.
+  - id: ai-schema-drift
+    charter: product-pages
+    symptom: The AI summary breaks its format; sentiment is capitalised and key moments have no valid time, so the page shows broken times.

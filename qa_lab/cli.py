@@ -1,0 +1,115 @@
+"""Command line: `qa-lab explore | eval | calibrate-judge | bench`."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from qa_lab.agent.prompts import CHARTERS
+from qa_lab.agent.session import explore_and_verify, run_dir
+from qa_lab.bench.catalog import load_faults
+from qa_lab.config import Settings
+from qa_lab.llm import ClaudeModel
+
+
+def _faults(value: str | None) -> tuple[str, ...]:
+    return tuple(f.strip() for f in value.split(",") if f.strip()) if value else ()
+
+
+def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
+    faults = _faults(args.faults) or settings.faults
+    out = run_dir(settings, args.charter)
+    agent = ClaudeModel(settings.agent_model, settings.agent_effort)
+    verifier = ClaudeModel(settings.judge_model, "medium")
+    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out)
+    print(
+        f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
+    )
+    return 0
+
+
+def cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.evals.runner import run_evals
+
+    judge = ClaudeModel(settings.judge_model, "medium") if args.judge else None
+    report = run_evals(settings.base_url, _faults(args.faults) or settings.faults, judge, args.samples)
+    print(report.render())
+    return 0 if report.passed else 1
+
+
+def cmd_calibrate(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.evals.calibrate import calibrate
+
+    report = calibrate(ClaudeModel(settings.judge_model, "medium"))
+    print(report.render())
+    return 0 if report.accuracy >= args.min_accuracy else 1
+
+
+def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.bench.agent_bench import run_agent_bench
+    from qa_lab.bench.deterministic import run_fault_matrix
+    from qa_lab.bench.report import render
+
+    faults = load_faults(only=list(_faults(args.faults)) or None)
+    suite = run_fault_matrix(settings.base_url, faults) if args.suite else None
+    agent_result = None
+    if args.agent:
+        runs = len(faults) * args.repeats + len({f.charter for f in faults}) * args.repeats
+        if not args.yes:
+            print(
+                f"The agent benchmark makes {runs} exploration runs of up to {settings.max_steps} steps "
+                "each with real model calls. Re-run with --yes to start it."
+            )
+            return 2
+        model = ClaudeModel(settings.agent_model, settings.agent_effort)
+        judge = ClaudeModel(settings.judge_model, "medium")
+        agent_result = run_agent_bench(settings, model, judge, faults, args.repeats, not args.no_clean)
+    table = render(faults, agent_result, suite)
+    print(table)
+    out = Path(args.output)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(table + "\n")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="qa-lab", description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    explore = sub.add_parser("explore", help="Run the exploring agent on one charter")
+    explore.add_argument("--charter", choices=sorted(CHARTERS), required=True)
+    explore.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
+    explore.set_defaults(func=cmd_explore)
+
+    evals = sub.add_parser("eval", help="Evaluate the AI review summaries; exits 1 on a failed gate")
+    evals.add_argument("--faults")
+    evals.add_argument("--samples", type=int, default=8, help="Generations per product for consistency")
+    evals.add_argument("--judge", action="store_true", help="Also run the LLM faithfulness judge")
+    evals.set_defaults(func=cmd_eval)
+
+    calibrate = sub.add_parser("calibrate-judge", help="Measure the judge against hand-labelled cases")
+    calibrate.add_argument("--min-accuracy", type=float, default=0.85)
+    calibrate.set_defaults(func=cmd_calibrate)
+
+    bench = sub.add_parser("bench", help="Score detectors against the seeded-fault catalog")
+    bench.add_argument("--suite", action="store_true", help="Run the scripted test suite once per fault")
+    bench.add_argument(
+        "--agent", action="store_true", help="Run the exploring agent once per fault (costs money)"
+    )
+    bench.add_argument("--faults")
+    bench.add_argument("--repeats", type=int, default=1)
+    bench.add_argument("--no-clean", action="store_true", help="Skip the clean-build baseline runs")
+    bench.add_argument("--yes", action="store_true", help="Confirm the agent benchmark's model spend")
+    bench.add_argument("--output", default="reports/bench.md")
+    bench.set_defaults(func=cmd_bench)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.func(args, Settings()))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
