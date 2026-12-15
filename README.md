@@ -48,7 +48,9 @@ uv run pytest                      # unit + API + e2e + BDD + agent-harness test
 uv run qa-lab eval                 # AI output gate: schema, grounding, consistency
 uv run qa-lab bench --suite        # run the scripted suite once per seeded fault
 
-# 4. With model access (ant auth login, or export ANTHROPIC_API_KEY)
+# 4. With model access: Claude (ant auth login, or ANTHROPIC_API_KEY)
+#    or Gemini (GEMINI_API_KEY from Google AI Studio; its free tier works)
+export QA_AGENT_MODEL=gemini-3.5-flash-lite QA_JUDGE_MODEL=gemini-3.5-flash-lite   # omit for Claude
 uv run qa-lab explore --charter cart --faults cart-subtotal-qty3
 uv run qa-lab calibrate-judge
 uv run qa-lab eval --judge
@@ -93,8 +95,27 @@ The agent gets a short product spec (what a human tester would get) and a **char
 - **Artifacts** per run in `runs/`: `report.md`, `report.json`, Playwright `trace.zip`, a screenshot
   per finding, and the full transcript.
 
-Model settings: `claude-opus-5-5` with adaptive thinking at `medium` effort (`QA_AGENT_MODEL`,
-`QA_AGENT_EFFORT`), and server-side refusal fallback enabled.
+Models: every LLM call goes through one small `ChatModel` protocol (`qa_lab/llm.py`), so the agent,
+verifier, judge and matcher run on either provider, picked by model id:
+
+- **Claude** (default, `claude-opus-5-5`): adaptive thinking at `medium` effort (`QA_AGENT_EFFORT`),
+  automatic prompt caching, and server-side refusal fallback.
+- **Gemini** (`qa_lab/gemini.py`, any `gemini-*` id): keeps Gemini's own response objects in the
+  history so its thought signatures are sent back unchanged, and retries free-tier capacity errors
+  (429/503/504) and dropped connections with backoff.
+
+### Sample run
+
+[`docs/sample-run/`](docs/sample-run/) is a real run on `gemini-3.5-flash-lite` (free tier) with the
+`cart-subtotal-qty3` fault on and the `cart` charter: 27 steps, 26 s, $0. The agent raised a line to
+quantity 3, computed the expected totals itself, reported that the line showed 2 × the price, and
+the replay in a fresh browser confirmed it. It contains the report, the screenshot, the full
+transcript and a Playwright trace (`uv run playwright show-trace docs/sample-run/trace.zip`).
+
+The first attempt at this run is a useful story too: the agent found the same bug, but the replay
+marked it not reproduced. The cause was in the harness, not the model: replay clicked before a
+client-side navigation had rendered the next page. `test_replay_waits_for_the_next_page_after_client_side_navigation`
+pins the fix.
 
 ## 3. AI output evaluation (`qa_lab/evals/`)
 
@@ -112,6 +133,12 @@ transcript (summary, pros, cons, sentiment, key moments with timestamps).
 | Meta-eval (`calibrate.py`)     | Judge accuracy, precision and recall on 15 hand-labelled cases                                  | A judge that flags everything, or nothing                     |
 
 The deterministic layers run in CI on every push. The judge runs when credentials are available.
+
+Calibration results so far ([`docs/judge-calibration-gemini-3.5-flash-lite.md`](docs/judge-calibration-gemini-3.5-flash-lite.md)):
+`gemini-3.5-flash-lite` agrees with all 15 labels. Fifteen cases written by one person are a smoke
+test, not a measurement of judge quality. An earlier run on `gemini-3.8-flash` disagreed with one
+label, and on review the judge was right (the USB hub review is mixed, not negative), so the label
+was corrected. That is the point of measuring the judge: disagreements are checked in both directions.
 By default the app serves hand-written reference summaries (`SUMMARIZER=offline`), so the pipeline
 runs without credentials. `SUMMARIZER=claude` makes it call Claude with a JSON-schema constrained
 response.
@@ -165,3 +192,7 @@ tests/              unit, api, e2e, bdd, page objects
   can be audited, but it is not yet calibrated the way the faithfulness judge is.
 - Consistency uses lexical measures. A judge-based semantic comparison would tolerate rewording better.
 - Findings could be turned into generated regression tests once confirmed.
+- One sample agent run is evidence that the loop works, not a detection rate. The agent benchmark
+  (`qa-lab bench --agent`) measures that across all faults with repeats.
+- Gemini's free tier is rate-limited and often busy: runs slow down under 503 and 429 backoff, and a
+  full benchmark on it takes a long time.

@@ -1,0 +1,162 @@
+{
+  "charter": "cart",
+  "faults": [
+    "cart-subtotal-qty3"
+  ],
+  "model": "gemini-3.5-flash-lite",
+  "findings": [
+    {
+      "title": "Cart quantity increase calculation bug",
+      "severity": "major",
+      "category": "calculation",
+      "steps_to_reproduce": [
+        "Navigate to home page",
+        "Add Wireless Headphones, Smart Watch, and Laptop Backpack to cart",
+        "Go to cart",
+        "Click '+' twice on Wireless Headphones to increase quantity to 3"
+      ],
+      "expected": "Line total for 3 units of $99.99 should be $299.97, and Subtotal ($599.95), Tax ($60.00), and Total ($659.95) should reflect the updated quantities correctly.",
+      "actual": "When increasing quantity of Wireless Headphones to 3, the line total displays $199.98 (which is 2 * 99.99), and Subtotal, Tax, and Total do not update correctly ($499.96, $50.00, $549.96 instead of $599.95, $60.00, $659.95).",
+      "id": "F1",
+      "after_action": 7,
+      "signals": [],
+      "screenshot": "runs/20261215-120502-cart/screenshots/F1.png",
+      "verification": "confirmed",
+      "verification_note": "The replayed actions show that for 3 units of Wireless Headphones ($99.99 each), the line total is incorrectly displayed as $199.98 (which is 2 * 99.99) instead of $299.97, and the Order Summary shows Subtotal $499.96, Tax $50.00, and Total $549.96 instead of the expected $599.95, $60.00, and $659.95."
+    }
+  ],
+  "actions": [
+    {
+      "index": 0,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 1,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Add Wireless Headphones to cart",
+        "nth": null
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Wireless Headphones to cart\"."
+    },
+    {
+      "index": 2,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Add Smart Watch to cart"
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Smart Watch to cart\"."
+    },
+    {
+      "index": 3,
+      "tool": "click",
+      "input": {
+        "name": "Add Laptop Backpack to cart",
+        "role": "button"
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Laptop Backpack to cart\"."
+    },
+    {
+      "index": 4,
+      "tool": "click",
+      "input": {
+        "role": "link",
+        "name": "Cart 3"
+      },
+      "ok": true,
+      "result": "Clicked link \"Cart 3\"."
+    },
+    {
+      "index": 5,
+      "tool": "click",
+      "input": {
+        "name": "Increase quantity of Wireless Headphones",
+        "role": "button"
+      },
+      "ok": true,
+      "result": "Clicked button \"Increase quantity of Wireless Headphones\"."
+    },
+    {
+      "index": 6,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Increase quantity of Wireless Headphones"
+      },
+      "ok": true,
+      "result": "Clicked button \"Increase quantity of Wireless Headphones\"."
+    },
+    {
+      "index": 7,
+      "tool": "click",
+      "input": {
+        "name": "Decrease quantity of Wireless Headphones",
+        "role": "button"
+      },
+      "ok": true,
+      "result": "Clicked button \"Decrease quantity of Wireless Headphones\"."
+    },
+    {
+      "index": 8,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Decrease quantity of Wireless Headphones"
+      },
+      "ok": true,
+      "result": "Clicked button \"Decrease quantity of Wireless Headphones\"."
+    },
+    {
+      "index": 9,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Decrease quantity of Wireless Headphones"
+      },
+      "ok": true,
+      "result": "Clicked button \"Decrease quantity of Wireless Headphones\"."
+    },
+    {
+      "index": 10,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Remove Smart Watch"
+      },
+      "ok": true,
+      "result": "Clicked button \"Remove Smart Watch\"."
+    },
+    {
+      "index": 11,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Remove Laptop Backpack"
+      },
+      "ok": true,
+      "result": "Clicked button \"Remove Laptop Backpack\"."
+    }
+  ],
+  "signals": [],
+  "summary": "Explored the shopping cart thoroughly. Added several different products, tested changing quantities (including increasing up to 3 and decreasing down to zero which successfully removes the item), tested removing items when multiple were present, and verified the calculations and header badge amounts. Identified and reported a calculation/state bug when increasing quantity to 3.",
+  "stats": {
+    "steps": 27,
+    "input_tokens": 74286,
+    "output_tokens": 1156,
+    "cache_read_tokens": 49046,
+    "cache_write_tokens": 0,
+    "cost_usd": 0.0,
+    "duration_s": 26.4,
+    "stopped_because": "finished"
+  }
+}
