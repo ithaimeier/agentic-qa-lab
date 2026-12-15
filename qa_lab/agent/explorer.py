@@ -26,8 +26,12 @@ MAX_BUDGET_REJECTIONS = 2
 
 
 def _jsonable(value: Any) -> Any:
-    to_dict = getattr(value, "to_dict", None)
-    return to_dict() if callable(to_dict) else str(value)
+    # SDK objects in the history: Anthropic blocks have to_dict, Gemini Content is pydantic.
+    for method, kwargs in (("to_dict", {}), ("model_dump", {"mode": "json", "exclude_none": True})):
+        dump = getattr(value, method, None)
+        if callable(dump):
+            return dump(**kwargs)
+    return str(value)
 
 
 class Explorer:

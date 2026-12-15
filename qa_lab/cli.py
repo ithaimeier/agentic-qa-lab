@@ -10,7 +10,7 @@ from qa_lab.agent.prompts import CHARTERS
 from qa_lab.agent.session import explore_and_verify, run_dir
 from qa_lab.bench.catalog import load_faults
 from qa_lab.config import Settings
-from qa_lab.llm import ClaudeModel
+from qa_lab.gemini import make_model
 
 
 def _faults(value: str | None) -> tuple[str, ...]:
@@ -20,8 +20,8 @@ def _faults(value: str | None) -> tuple[str, ...]:
 def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
     faults = _faults(args.faults) or settings.faults
     out = run_dir(settings, args.charter)
-    agent = ClaudeModel(settings.agent_model, settings.agent_effort)
-    verifier = ClaudeModel(settings.judge_model, "medium")
+    agent = make_model(settings.agent_model, settings.agent_effort)
+    verifier = make_model(settings.judge_model)
     report = explore_and_verify(settings, agent, verifier, args.charter, faults, out)
     print(
         f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
@@ -32,7 +32,7 @@ def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
 def cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     from qa_lab.evals.runner import run_evals
 
-    judge = ClaudeModel(settings.judge_model, "medium") if args.judge else None
+    judge = make_model(settings.judge_model) if args.judge else None
     report = run_evals(settings.base_url, _faults(args.faults) or settings.faults, judge, args.samples)
     print(report.render())
     return 0 if report.passed else 1
@@ -41,7 +41,7 @@ def cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
 def cmd_calibrate(args: argparse.Namespace, settings: Settings) -> int:
     from qa_lab.evals.calibrate import calibrate
 
-    report = calibrate(ClaudeModel(settings.judge_model, "medium"))
+    report = calibrate(make_model(settings.judge_model))
     print(report.render())
     return 0 if report.accuracy >= args.min_accuracy else 1
 
@@ -62,8 +62,8 @@ def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
                 "each with real model calls. Re-run with --yes to start it."
             )
             return 2
-        model = ClaudeModel(settings.agent_model, settings.agent_effort)
-        judge = ClaudeModel(settings.judge_model, "medium")
+        model = make_model(settings.agent_model, settings.agent_effort)
+        judge = make_model(settings.judge_model)
         agent_result = run_agent_bench(settings, model, judge, faults, args.repeats, not args.no_clean)
     table = render(faults, agent_result, suite)
     print(table)
