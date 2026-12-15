@@ -314,14 +314,14 @@ export const reviews: VideoReview[] = [
     ],
     reference: {
       summary:
-        "Tested with three laptops, the hub has a fast card reader, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
-      pros: ["Fast SD card reader: 10 GB in about two minutes"],
+        "Tested with three laptops, the hub's SD card reader copied 10 GB in about two minutes, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
+      pros: ["SD card reader copied 10 GB in about two minutes"],
       cons: [
         "HDMI limited to 4K at 30 Hz",
         "Runs hot, about 50 °C while charging",
         "One of three laptops kept disconnecting under load",
       ],
-      sentiment: "negative",
+      sentiment: "mixed",
       key_moments: [
         { t_seconds: 42, label: "HDMI output" },
         { t_seconds: 98, label: "Card reader speed" },

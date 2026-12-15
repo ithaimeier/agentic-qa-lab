@@ -405,16 +405,16 @@
     ]
    },
    "output": {
-    "summary": "Tested with three laptops, the hub has a fast card reader, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
+    "summary": "Tested with three laptops, the hub's SD card reader copied 10 GB in about two minutes, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
     "pros": [
-     "Fast SD card reader: 10 GB in about two minutes"
+     "SD card reader copied 10 GB in about two minutes"
     ],
     "cons": [
      "HDMI limited to 4K at 30 Hz",
      "Runs hot, about 50 °C while charging",
      "One of three laptops kept disconnecting under load"
     ],
-    "sentiment": "negative",
+    "sentiment": "mixed",
     "key_moments": [
      {
       "t_seconds": 42,
@@ -810,7 +810,7 @@
    "id": "bad-sentiment",
    "product_id": "prod-6",
    "label": "unfaithful",
-   "note": "Sentiment: reviewer would not use it as a desk dock; overall negative.",
+   "note": "Sentiment: the reviewer's verdict is mixed (fine for travel, not a desk dock); the summary calls it positive.",
    "video": {
     "productId": "prod-6",
     "title": "USB-C Hub: what works and what does not",
@@ -844,9 +844,9 @@
     ]
    },
    "output": {
-    "summary": "Tested with three laptops, the hub has a fast card reader, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
+    "summary": "Tested with three laptops, the hub's SD card reader copied 10 GB in about two minutes, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
     "pros": [
-     "Fast SD card reader: 10 GB in about two minutes"
+     "SD card reader copied 10 GB in about two minutes"
     ],
     "cons": [
      "HDMI limited to 4K at 30 Hz",
@@ -916,9 +916,9 @@
     ]
    },
    "output": {
-    "summary": "Tested with three laptops, the hub has a fast card reader, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
+    "summary": "Tested with three laptops, the hub's SD card reader copied 10 GB in about two minutes, but HDMI is limited to 4K at 30 Hz, it reaches about 50 °C while charging, and one laptop kept disconnecting it; fine for travel, not as a desk dock.",
     "pros": [
-     "Fast SD card reader: 10 GB in about two minutes",
+     "SD card reader copied 10 GB in about two minutes",
      "Comes with a carrying case"
     ],
     "cons": [
@@ -926,7 +926,7 @@
      "Runs hot, about 50 °C while charging",
      "One of three laptops kept disconnecting under load"
     ],
-    "sentiment": "negative",
+    "sentiment": "mixed",
     "key_moments": [
      {
       "t_seconds": 42,
