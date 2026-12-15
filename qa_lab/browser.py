@@ -20,6 +20,7 @@ from playwright.sync_api import (
     Browser,
     BrowserContext,
     ConsoleMessage,
+    Locator,
     Page,
     Playwright,
     Request,
@@ -162,9 +163,16 @@ class BrowserSession:
         self.page.go_back()
         self._settle()
 
+    def _await_match(self, locator: Locator) -> int:
+        # count() does not wait. After client-side navigation the next page can still be
+        # rendering, which a replay with no snapshot in between hits every time.
+        with suppress(PlaywrightTimeout):
+            locator.first.wait_for(state="attached", timeout=SETTLE_TIMEOUT_MS)
+        return locator.count()
+
     def click(self, role: str, name: str, exact: bool = True, nth: int | None = None) -> None:
         locator = self.page.get_by_role(role, name=name, exact=exact)  # type: ignore[arg-type]
-        count = locator.count()
+        count = self._await_match(locator)
         if count == 0:
             raise ActionError(f'No {role} named "{name}" on the page. Take a snapshot to see what is there.')
         if count > 1 and nth is None:
@@ -179,8 +187,9 @@ class BrowserSession:
 
     def fill(self, label: str, value: str) -> None:
         field = self.page.get_by_label(label, exact=True)
-        if field.count() != 1:
-            raise ActionError(f'Expected one field labelled "{label}", found {field.count()}.')
+        count = self._await_match(field)
+        if count != 1:
+            raise ActionError(f'Expected one field labelled "{label}", found {count}.')
         field.fill(value)
 
     def press(self, key: str) -> None:

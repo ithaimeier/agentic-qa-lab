@@ -13,8 +13,8 @@ from playwright.sync_api import Browser
 from pydantic import BaseModel
 
 from qa_lab.agent.explorer import Explorer
-from qa_lab.agent.models import RunReport
-from qa_lab.agent.verify import Verdict, verify_findings
+from qa_lab.agent.models import Action, RunReport
+from qa_lab.agent.verify import Verdict, replay, verify_findings
 from qa_lab.browser import BrowserSession
 from qa_lab.llm import ScriptedModel, ToolCall
 
@@ -108,3 +108,31 @@ def test_missing_controls_and_foreign_urls_come_back_as_errors(
     assert [a.ok for a in report.actions] == [True, False, False, False]
     assert "No button named" in report.actions[2].result
     assert "Only paths on the app" in report.actions[3].result
+
+
+def test_replay_waits_for_the_next_page_after_client_side_navigation(browser: Browser, sut: str) -> None:
+    # A replay has no snapshot between actions, so the click after "Cart" lands while
+    # the cart page is still rendering. It must wait for the control, not fail.
+    actions = [
+        Action(index=0, tool="navigate", input={"path": "/"}, ok=True, result=""),
+        Action(
+            index=1,
+            tool="click",
+            input={"role": "button", "name": "Add Smart Watch to cart"},
+            ok=True,
+            result="",
+        ),
+        Action(index=2, tool="click", input={"role": "link", "name": "Cart 1"}, ok=True, result=""),
+        Action(
+            index=3,
+            tool="click",
+            input={"role": "button", "name": "Increase quantity of Smart Watch"},
+            ok=True,
+            result="",
+        ),
+    ]
+    with BrowserSession(sut, (), browser=browser) as session:
+        log = replay(session, actions)
+        quantity = session.page.get_by_label("Quantity of Smart Watch", exact=True).inner_text()
+    assert all(line.endswith("-> ok") for line in log), log
+    assert quantity == "2"
