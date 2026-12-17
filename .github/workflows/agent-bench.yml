@@ -1,9 +1,13 @@
 name: Agent benchmark
 
-# Real model calls cost money, so this runs only when started by hand.
+# Real model calls cost money (or free-tier quota), so this runs only when started by hand.
 on:
   workflow_dispatch:
     inputs:
+      model:
+        description: Model for the agent, verifier, judge and matcher (claude-* needs ANTHROPIC_API_KEY, gemini-* needs GEMINI_API_KEY)
+        required: false
+        default: claude-opus-5-5
       faults:
         description: Comma-separated fault ids (empty = all)
         required: false
@@ -16,10 +20,13 @@ on:
 jobs:
   bench:
     runs-on: ubuntu-24.04  # Playwright has no Chromium build for ubuntu-latest (26.04) yet
-    timeout-minutes: 120
+    timeout-minutes: 360  # the Gemini free tier is slow under rate limits
     env:
       QA_BASE_URL: http://localhost:3000
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      QA_AGENT_MODEL: ${{ inputs.model }}
+      QA_JUDGE_MODEL: ${{ inputs.model }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
