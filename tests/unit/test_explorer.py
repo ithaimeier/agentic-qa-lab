@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from qa_lab.agent.explorer import Explorer
+from qa_lab.agent.explorer import MAX_LATE_REPORTS, Explorer
 from qa_lab.agent.prompts import BUDGET_EXHAUSTED
 from qa_lab.browser import Signal
 from qa_lab.llm import ScriptedModel, ToolCall
@@ -95,3 +95,50 @@ def test_finish_is_allowed_after_the_budget(tmp_path: Path) -> None:
     model = ScriptedModel([[ToolCall("1", "snapshot", {})], [ToolCall("2", "finish", {"summary": "done"})]])
     report = Explorer(model, max_steps=1).run(FakeDriver(), "cart", (), tmp_path)
     assert report.stats.stopped_because == "finished"
+
+
+def test_reporting_does_not_use_the_step_budget(tmp_path: Path) -> None:
+    model = ScriptedModel(
+        [
+            [ToolCall("1", "snapshot", {})],
+            [ToolCall("2", "report_finding", FINDING)],
+            [ToolCall("3", "snapshot", {})],
+            [ToolCall("4", "finish", {"summary": "done"})],
+        ]
+    )
+    report = Explorer(model, max_steps=2).run(FakeDriver(), "cart", (), tmp_path)
+    assert _tool_results(model, 3)[0]["is_error"] is False  # the second snapshot still fits the budget
+    assert report.stats.steps == 2
+    assert len(report.findings) == 1
+    assert report.stats.stopped_because == "finished"
+
+
+def test_a_bug_seen_on_the_last_step_can_still_be_reported(tmp_path: Path) -> None:
+    model = ScriptedModel(
+        [
+            [ToolCall("1", "snapshot", {})],
+            [ToolCall("2", "report_finding", FINDING)],
+            [ToolCall("3", "finish", {"summary": "done"})],
+        ]
+    )
+    report = Explorer(model, max_steps=1).run(FakeDriver(), "cart", (), tmp_path)
+    assert len(report.findings) == 1
+    assert report.stats.stopped_because == "finished"
+
+
+def test_late_reports_are_capped(tmp_path: Path) -> None:
+    reports = [[ToolCall(str(n), "report_finding", {**FINDING, "title": f"Bug {n}"})] for n in range(8)]
+    model = ScriptedModel([[ToolCall("s", "snapshot", {})], *reports])
+    report = Explorer(model, max_steps=1).run(FakeDriver(), "cart", (), tmp_path)
+    assert len(report.findings) == MAX_LATE_REPORTS
+    assert report.stats.stopped_because == "step budget exhausted"
+
+
+def test_results_warn_when_few_steps_are_left(tmp_path: Path) -> None:
+    turns = [[ToolCall(str(n), "snapshot", {})] for n in range(3)]
+    model = ScriptedModel([*turns, [ToolCall("f", "finish", {"summary": "done"})]])
+    Explorer(model, max_steps=7).run(FakeDriver(), "cart", (), tmp_path)
+    contents = [_tool_results(model, n)[0]["content"] for n in (1, 2, 3)]
+    assert "exploration steps left" not in contents[0]  # 6 left
+    assert "[5 exploration steps left" in contents[1]
+    assert "[4 exploration steps left" in contents[2]

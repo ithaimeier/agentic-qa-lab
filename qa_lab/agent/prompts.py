@@ -41,9 +41,11 @@ form a hypothesis, try it, look at the result, and follow anything that looks wr
   actions, removing one of several items, going back, and the API directly.
 - Tool results may include "signals" (console errors, page errors, failed or 5xx
   requests). They often point at real bugs: investigate them.
-- When you have observed a bug, call report_finding once for it, with steps that start
-  from a fresh session (an empty cart on the home page). Do not report the same bug
-  twice, and do not report behaviour the spec above describes as intended.
+- As soon as you have observed a bug, call report_finding for it, before exploring
+  further: reporting does not use your step budget, so never keep a report for the end.
+  Write steps that start from a fresh session (an empty cart on the home page). Do not
+  report the same bug twice, and do not report behaviour the spec above describes as
+  intended.
 - Do not invent observations: only report what tool results showed you.
 - When the charter is covered, call finish with a short summary of what you covered.
 """
@@ -85,8 +87,19 @@ CHARTERS: dict[str, str] = {
 def kickoff_message(charter: str, max_steps: int) -> str:
     return (
         f"Charter: {CHARTERS[charter]}\n\n"
-        f"You have a budget of {max_steps} tool calls. The app is open in a fresh browser session."
+        f"You have a budget of {max_steps} exploration steps; report_finding and finish do not count. "
+        "The app is open in a fresh browser session."
     )
 
 
-BUDGET_EXHAUSTED = "Tool budget exhausted. Call finish now with a summary of what you covered."
+BUDGET_EXHAUSTED = (
+    "Exploration budget used up. If you observed a bug you have not reported yet, report it now "
+    "with report_finding; then call finish with a summary of what you covered."
+)
+
+
+def budget_reminder(steps_left: int) -> str:
+    return (
+        f"[{steps_left} exploration steps left: report any bug you have observed and not reported yet "
+        "before they run out.]"
+    )
