@@ -80,7 +80,7 @@ def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(table + "\n")
-    return 0
+    return 1 if agent_result and agent_result.stopped else 0
 
 
 def build_parser() -> argparse.ArgumentParser:

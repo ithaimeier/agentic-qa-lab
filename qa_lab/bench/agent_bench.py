@@ -25,7 +25,7 @@ from qa_lab.agent.session import explore_and_verify
 from qa_lab.bench.catalog import Fault
 from qa_lab.bench.matcher import match_fault
 from qa_lab.config import Settings
-from qa_lab.llm import ChatModel
+from qa_lab.llm import ChatModel, QuotaExhausted
 
 
 class FaultRun(BaseModel):
@@ -61,6 +61,8 @@ RESULT_FILE = "bench-result.json"
 class AgentBenchResult:
     fault_runs: list[FaultRun] = field(default_factory=list)
     clean_runs: list[CleanRun] = field(default_factory=list)
+    # Why the benchmark stopped before its last run, such as a used-up daily quota.
+    stopped: str | None = None
 
     def completed(self, fault_id: str) -> list[FaultRun]:
         return [r for r in self.fault_runs if r.fault == fault_id and r.error is None]
@@ -122,6 +124,8 @@ def _attempt[Run: (FaultRun, CleanRun)](
         return cached
     try:
         return _record(out, run())
+    except QuotaExhausted:
+        raise  # every later run would fail the same way: stop the benchmark instead
     except Exception as error:  # one failed run must not cost the results of the others
         return _record(out, failed(f"{type(error).__name__}: {str(error)[:200]}"))
 
@@ -206,8 +210,29 @@ def run_agent_bench(
     resume: bool = True,
     persona: str | None = None,
 ) -> AgentBenchResult:
-    """`persona` overrides each fault's own persona, to compare personas on the same faults."""
+    """`persona` overrides each fault's own persona, to compare personas on the same faults.
+
+    A used-up quota ends the benchmark early with the runs so far; running it again resumes.
+    """
     result = AgentBenchResult()
+    try:
+        _run_all(settings, agent, judge, faults, repeats, clean_baseline, resume, persona, result)
+    except QuotaExhausted as error:
+        result.stopped = str(error)
+    return result
+
+
+def _run_all(
+    settings: Settings,
+    agent: ChatModel,
+    judge: ChatModel,
+    faults: list[Fault],
+    repeats: int,
+    clean_baseline: bool,
+    resume: bool,
+    persona: str | None,
+    result: AgentBenchResult,
+) -> None:
     root = settings.runs_dir / "bench"
     for fault in faults:
         who = persona or fault.persona
@@ -225,4 +250,3 @@ def run_agent_bench(
                 result.clean_runs.append(
                     _clean_attempt(settings, agent, judge, charter, who, repeat, out, resume)
                 )
-    return result

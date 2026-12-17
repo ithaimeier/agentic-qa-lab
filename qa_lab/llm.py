@@ -25,6 +25,10 @@ class ModelError(RuntimeError):
     """The model returned something the caller cannot use (refusal, truncation, no output)."""
 
 
+class QuotaExhausted(ModelError):
+    """The provider's quota is used up for hours (a daily free-tier limit): retrying now cannot help."""
+
+
 @dataclass(frozen=True)
 class ToolCall:
     id: str

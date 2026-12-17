@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from qa_lab import gemini
 from qa_lab.gemini import GeminiModel, make_model
-from qa_lab.llm import ClaudeModel, ModelError
+from qa_lab.llm import ClaudeModel, ModelError, QuotaExhausted
 
 
 class Verdict(BaseModel):
@@ -135,6 +135,53 @@ def test_capacity_errors_and_dropped_connections_are_retried() -> None:
 
     assert verdict.ok is False
     assert len(calls.calls) == 3
+
+
+def _rate_limited(quota_id: str, delay: str) -> errors.ClientError:
+    return errors.ClientError(
+        429,
+        {
+            "error": {
+                "code": 429,
+                "message": "You exceeded your current quota",
+                "status": "RESOURCE_EXHAUSTED",
+                "details": [
+                    {"violations": [{"quotaId": quota_id, "quotaValue": "500"}]},
+                    {"retryDelay": delay},
+                ],
+            }
+        },
+    )
+
+
+def test_a_per_minute_limit_waits_the_delay_the_server_asks_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(gemini.time, "sleep", slept.append)
+    model, calls = _model(
+        [
+            _rate_limited("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", "20s"),
+            _response(types.Part(text='{"ok": true}')),
+        ]
+    )
+
+    verdict, _ = model.structured(system="sys", prompt="judge", schema=Verdict)
+
+    assert verdict.ok is True
+    assert slept == [21.0]
+    assert len(calls.calls) == 2
+
+
+def test_a_used_up_daily_quota_fails_fast_instead_of_sleeping_for_hours(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    slept: list[float] = []
+    monkeypatch.setattr(gemini.time, "sleep", slept.append)
+    model, calls = _model([_rate_limited("GenerateRequestsPerDayPerProjectPerModel-FreeTier", "66135s")])
+
+    with pytest.raises(QuotaExhausted, match="daily quota used up; it resets in about 18h"):
+        model.structured(system="sys", prompt="judge", schema=Verdict)
+    assert slept == []
+    assert len(calls.calls) == 1
 
 
 def test_client_errors_fail_fast() -> None:

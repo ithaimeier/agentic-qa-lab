@@ -50,4 +50,9 @@ def render(
             + (f"; {clean_errors} clean runs errored" if clean_errors else "")
             + f"; total cost ${agent.total_cost}."
         )
+        if agent.stopped:
+            lines.append(
+                f"Stopped early ({agent.stopped}): faults without runs show 0/0. "
+                "Run the same command again to resume."
+            )
     return "\n".join(lines)

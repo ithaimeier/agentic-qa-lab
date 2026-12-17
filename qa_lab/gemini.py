@@ -18,13 +18,16 @@ import httpx
 from google import genai
 from google.genai import errors, types
 
-from qa_lab.llm import ChatModel, ModelError, T, ToolCall, Turn, Usage
+from qa_lab.llm import ChatModel, ModelError, QuotaExhausted, T, ToolCall, Turn, Usage
 
 MAX_ATTEMPTS = 6
 # A stalled connection otherwise blocks forever; long thinking turns fit well inside this.
 REQUEST_TIMEOUT_MS = 120_000
 FIRST_RETRY_S = 5.0
 RETRY_DELAY = re.compile(r"retryDelay['\"]?:\s*['\"]?(\d+(?:\.\d+)?)s")
+# A per-minute limit asks for seconds; a daily one asks for hours. Waiting that out would
+# stall a benchmark overnight, so anything longer than this fails fast instead.
+MAX_SERVER_DELAY_S = 300
 
 
 def _declarations(tools: list[dict[str, Any]]) -> list[types.Tool]:
@@ -106,6 +109,9 @@ class GeminiModel:
                     raise ModelError(f"{self.model}: {error.code} {error.message}") from error
                 match = RETRY_DELAY.search(str(error))
                 server_delay = float(match.group(1)) + 1 if match else None
+                if error.code == 429 and ("PerDay" in str(error) or (server_delay or 0) > MAX_SERVER_DELAY_S):
+                    hours = f"; it resets in about {server_delay / 3600:.0f}h" if server_delay else ""
+                    raise QuotaExhausted(f"{self.model}: daily quota used up{hours}") from error
                 self._wait(attempt, f"{error.code} {error.status}", server_delay)
         raise AssertionError("unreachable")
 
