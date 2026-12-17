@@ -15,6 +15,7 @@ import time
 from typing import Any
 
 import httpx
+import httpx2
 from google import genai
 from google.genai import errors, types
 
@@ -24,6 +25,9 @@ MAX_ATTEMPTS = 6
 # A stalled connection otherwise blocks forever; long thinking turns fit well inside this.
 REQUEST_TIMEOUT_MS = 120_000
 FIRST_RETRY_S = 5.0
+# google-genai sends requests with httpx2 when it is installed, a fork of httpx whose
+# exceptions are not httpx's: catch both, or a dropped connection fails the whole run.
+TRANSPORT_ERRORS = (httpx.TransportError, httpx2.TransportError)
 RETRY_DELAY = re.compile(r"retryDelay['\"]?:\s*['\"]?(\d+(?:\.\d+)?)s")
 # A per-minute limit asks for seconds; a daily one asks for hours. Waiting that out would
 # stall a benchmark overnight, so anything longer than this fails fast instead.
@@ -96,7 +100,7 @@ class GeminiModel:
                 return self._client.models.generate_content(
                     model=self.model, contents=contents, config=config
                 )
-            except httpx.TransportError as error:
+            except TRANSPORT_ERRORS as error:
                 # Timeouts and dropped connections: transient, retried like a rate limit.
                 if attempt == MAX_ATTEMPTS:
                     raise ModelError(

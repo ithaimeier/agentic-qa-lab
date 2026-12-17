@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from google.genai import errors, types
 from pydantic import BaseModel
@@ -129,12 +130,19 @@ def test_capacity_errors_and_dropped_connections_are_retried() -> None:
     busy = errors.ServerError(
         503, {"error": {"code": 503, "message": "high demand", "status": "UNAVAILABLE"}}
     )
-    model, calls = _model([busy, httpx.ReadTimeout("slow"), _response(types.Part(text='{"ok": false}'))])
+    model, calls = _model(
+        [
+            busy,
+            httpx.ReadTimeout("slow"),
+            httpx2.ReadTimeout("slow, from the httpx2 fork the SDK uses"),
+            _response(types.Part(text='{"ok": false}')),
+        ]
+    )
 
     verdict, _ = model.structured(system="sys", prompt="judge", schema=Verdict)
 
     assert verdict.ok is False
-    assert len(calls.calls) == 3
+    assert len(calls.calls) == 4
 
 
 def _rate_limited(quota_id: str, delay: str) -> errors.ClientError:
