@@ -4,7 +4,8 @@ The agent acts by accessible role and name (what a screen-reader user would use)
 observes through the page's accessibility tree, not raw HTML or CSS selectors. Console
 errors, uncaught exceptions and failed or 5xx requests are collected on every page and
 handed to the agent as signals, so crashes are noticed even when the agent is not
-looking for them.
+looking for them. Console output carrying the injection canary is a separate signal:
+it means markup the agent typed into the app was executed as script.
 """
 
 from __future__ import annotations
@@ -37,6 +38,76 @@ BODY_LIMIT = 4000
 ACTION_TIMEOUT_MS = 5000
 SETTLE_TIMEOUT_MS = 3000
 QUIET_MS = 150
+DESKTOP = (1280, 900)
+XSS_CANARY = "qa-xss-canary"
+
+# Measures what a model cannot judge reliably from an accessibility tree: layout width,
+# unnamed controls, missing alt text and WCAG text contrast. Returns plain findings.
+UI_AUDIT_JS = r"""
+() => {
+  const out = [];
+  const vw = window.innerWidth;
+  const sw = document.documentElement.scrollWidth;
+  const describe = (el) => {
+    const id = el.getAttribute("data-testid") || el.id;
+    const text = (el.innerText || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    return `<${el.tagName.toLowerCase()}${id ? ` "${id}"` : ""}>${text ? ` "${text}"` : ""}`;
+  };
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const st = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && st.display !== "none";
+  };
+  if (sw > vw + 1) {
+    const wide = [...document.body.querySelectorAll("*")]
+      .filter((el) => visible(el) && el.getBoundingClientRect().right > vw + 1)
+      .sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)
+      .slice(0, 3).map((el) => `${describe(el)} is ${Math.round(el.getBoundingClientRect().width)}px wide`);
+    out.push(`Horizontal overflow: the page is ${sw}px wide in a ${vw}px viewport. Widest: ${wide.join("; ")}`);
+  }
+  const named = (el) => {
+    if ((el.getAttribute("aria-label") || "").trim()) return true;
+    const by = el.getAttribute("aria-labelledby");
+    if (by && by.split(/\s+/).some((id) => (document.getElementById(id)?.textContent || "").trim())) return true;
+    if (el.labels && [...el.labels].some((l) => l.textContent.trim())) return true;
+    if ((el.getAttribute("title") || "").trim()) return true;
+    const clone = el.cloneNode(true);
+    clone.querySelectorAll('[aria-hidden="true"]').forEach((n) => n.remove());
+    if (clone.textContent.trim()) return true;
+    return [...el.querySelectorAll("img[alt]")].some((img) => img.alt.trim());
+  };
+  const unnamed = [...document.querySelectorAll("button, a[href], input:not([type=hidden]), select, textarea, [role=button]")]
+    .filter((el) => visible(el) && !named(el));
+  if (unnamed.length) out.push(`${unnamed.length} controls have no accessible name: ${unnamed.slice(0, 4).map(describe).join("; ")}`);
+  const noAlt = [...document.querySelectorAll("img")].filter((img) => visible(img) && !img.hasAttribute("alt"));
+  if (noAlt.length) out.push(`${noAlt.length} images have no alt attribute`);
+  const rgb = (c) => (c.match(/[\d.]+/g) || []).map(Number);
+  const lum = ([r, g, b]) => {
+    const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const background = (el) => {
+    for (let n = el; n; n = n.parentElement) {
+      const c = rgb(getComputedStyle(n).backgroundColor);
+      if (c.length >= 3 && (c.length === 3 || c[3] > 0.5)) return c.slice(0, 3);
+    }
+    return [255, 255, 255];
+  };
+  const low = [];
+  for (const el of document.body.querySelectorAll("*")) {
+    const ownText = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!ownText || !visible(el)) continue;
+    const st = getComputedStyle(el);
+    const [l1, l2] = [lum(rgb(st.color)), lum(background(el))].sort((a, b) => b - a);
+    const ratio = (l1 + 0.05) / (l2 + 0.05);
+    const size = parseFloat(st.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(st.fontWeight) >= 700);
+    if (ratio < (large ? 3 : 4.5)) low.push(`${describe(el)} contrast ${ratio.toFixed(2)}:1`);
+  }
+  if (low.length) out.push(`${low.length} text elements are below WCAG AA contrast: ${low.slice(0, 4).join("; ")}`);
+  return out.length ? out.join("\n") : "No layout, naming or contrast problems found on this page.";
+}
+"""
 
 
 class ActionError(Exception):
@@ -45,7 +116,7 @@ class ActionError(Exception):
 
 @dataclass(frozen=True)
 class Signal:
-    kind: Literal["console-error", "page-error", "http-5xx", "request-failed"]
+    kind: Literal["console-error", "page-error", "http-5xx", "request-failed", "script-injection"]
     detail: str
     url: str
 
@@ -63,11 +134,13 @@ class BrowserSession:
         headless: bool = True,
         trace_path: Path | None = None,
         browser: Browser | None = None,
+        viewport: tuple[int, int] = DESKTOP,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.faults = faults
         self.headless = headless
         self.trace_path = trace_path
+        self.viewport = viewport
         self.signals: list[Signal] = []
         self._seen = 0
         self._inflight: set[Request] = set()
@@ -83,7 +156,7 @@ class BrowserSession:
             self._browser = self._pw.chromium.launch(headless=self.headless)
         assert self._browser is not None
         self._context = self._browser.new_context(
-            base_url=self.base_url, viewport={"width": 1280, "height": 900}
+            base_url=self.base_url, viewport={"width": self.viewport[0], "height": self.viewport[1]}
         )
         self._context.set_default_timeout(ACTION_TIMEOUT_MS)
         if self.faults:
@@ -119,7 +192,13 @@ class BrowserSession:
         origin = urlparse(self.base_url).netloc
 
         def on_console(message: ConsoleMessage) -> None:
-            if message.type == "error":
+            if XSS_CANARY in message.text:
+                self.signals.append(
+                    Signal(
+                        "script-injection", f"injected markup ran as script: {message.text[:200]}", page.url
+                    )
+                )
+            elif message.type == "error":
                 self.signals.append(Signal("console-error", message.text[:300], page.url))
 
         def on_page_error(error: PlaywrightError) -> None:
@@ -234,6 +313,11 @@ class BrowserSession:
         )
         text = response.text()
         return response.status, text[:BODY_LIMIT]
+
+    def ui_audit(self) -> str:
+        """Layout, naming and contrast checks of the current page, measured in the browser."""
+        self._settle()
+        return str(self.page.evaluate(UI_AUDIT_JS))
 
     def screenshot(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

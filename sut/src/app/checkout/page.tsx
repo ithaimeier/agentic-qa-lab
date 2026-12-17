@@ -12,6 +12,7 @@ export default function CheckoutPage() {
   const router = useRouter();
   const { items, clearCart } = useCartStore();
   const qty3Fault = useFault('cart-subtotal-qty3');
+  const overflowFault = useFault('mobile-checkout-overflow');
   const taxRate = useFault('checkout-tax-mismatch') ? CHECKOUT_TAX_RATE_WITH_FAULT : TAX_RATE;
   const skipZipCheck = useFault('zip-validation-skipped');
   const keepCart = useFault('cart-not-cleared');
@@ -104,7 +105,10 @@ export default function CheckoutPage() {
       if (!keepCart) {
         clearCart();
       }
-      router.push(`/success?order=${encodeURIComponent(order.orderId)}&total=${order.total.toFixed(2)}`);
+      const firstName = fullName.trim().split(/\s+/)[0];
+      router.push(
+        `/success?order=${encodeURIComponent(order.orderId)}&total=${order.total.toFixed(2)}&name=${encodeURIComponent(firstName)}`,
+      );
     } catch {
       isSubmittingRef.current = false;
       setIsProcessing(false);
@@ -132,7 +136,11 @@ export default function CheckoutPage() {
         Checkout
       </h1>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+      {/* Seeded fault mobile-checkout-overflow: a fixed minimum width breaks phone layouts. */}
+      <div
+        className="grid grid-cols-1 lg:grid-cols-3 gap-8"
+        style={overflowFault ? { minWidth: 560 } : undefined}
+      >
         <div className="lg:col-span-2">
           <form onSubmit={handleSubmit} noValidate className="space-y-6" data-testid="checkout-form">
             {/* Contact Information */}

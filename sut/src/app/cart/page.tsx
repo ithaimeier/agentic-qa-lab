@@ -9,6 +9,8 @@ import { useCartStore } from '@/store/useCartStore';
 export default function CartPage() {
   const items = useCartStore((state) => state.items);
   const qty3Fault = useFault('cart-subtotal-qty3');
+  // Seeded fault low-contrast-total: the total is almost invisible on the white panel.
+  const faintTotal = useFault('low-contrast-total');
   const totalPrice = subtotal(items, { qty3Fault });
 
   if (items.length === 0) {
@@ -70,7 +72,7 @@ export default function CartPage() {
               <div className="border-t pt-2 mt-2">
                 <div className="flex justify-between text-lg font-bold text-gray-900">
                   <span>Total</span>
-                  <span data-testid="total">
+                  <span data-testid="total" className={faintTotal ? 'text-gray-200' : undefined}>
                     ${total(totalPrice).toFixed(2)}
                   </span>
                 </div>

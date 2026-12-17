@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import { useFault } from '@/components/FaultsProvider';
 
 export default function SuccessPage() {
   return (
@@ -16,6 +17,8 @@ function OrderConfirmation() {
   const params = useSearchParams();
   const orderId = params.get('order') ?? 'unknown';
   const total = params.get('total');
+  const name = params.get('name');
+  const rendersMarkup = useFault('xss-confirmation-name');
 
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -42,6 +45,16 @@ function OrderConfirmation() {
         <h1 className="text-3xl font-bold text-gray-900 mb-4" data-testid="success-title">
           Order Confirmed!
         </h1>
+
+        {name &&
+          (rendersMarkup ? (
+            // Seeded fault xss-confirmation-name: the name from the URL is rendered as HTML.
+            <p className="text-lg text-gray-900 mb-2" data-testid="success-greeting" dangerouslySetInnerHTML={{ __html: `Thank you, ${name}!` }} />
+          ) : (
+            <p className="text-lg text-gray-900 mb-2" data-testid="success-greeting">
+              Thank you, {name}!
+            </p>
+          ))}
 
         <p className="text-gray-600 mb-2" data-testid="success-message">
           Thank you for your purchase. Your order has been successfully processed.

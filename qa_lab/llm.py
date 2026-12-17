@@ -157,9 +157,12 @@ class ScriptedModel:
         self._structured_reply = structured_reply
         self.requests: list[list[dict[str, Any]]] = []
         self.prompts: list[str] = []
+        self.system = ""
+        self.tool_names: list[str] = []
 
     def turn(self, *, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> Turn:
         self.requests.append(json.loads(json.dumps(messages, default=str)))
+        self.system, self.tool_names = system, [tool["name"] for tool in tools]
         if not self._turns:
             return Turn([{"type": "text", "text": "done"}], [], "done", "end_turn", Usage(10, 1))
         step = self._turns.pop(0)

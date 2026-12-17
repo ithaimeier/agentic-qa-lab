@@ -1,6 +1,7 @@
 # Seeded faults in the app under test (sut/src/lib/faults.ts must list the same ids).
-# `charter` is the exploration charter whose scope covers the fault; `symptom` is what a
-# correct bug report describes, used by the matcher to decide whether a finding found it.
+# `charter` is the exploration charter whose scope covers the fault and `persona` the agent
+# persona that explores it (default: tester); `symptom` is what a correct bug report
+# describes, used by the matcher to decide whether a finding found it.
 faults:
   - id: cart-subtotal-qty3
     charter: cart
@@ -38,3 +39,29 @@ faults:
   - id: ai-schema-drift
     charter: product-pages
     symptom: The AI summary breaks its format; sentiment is capitalised and key moments have no valid time, so the page shows broken times.
+  # Security faults, found by the security persona.
+  - id: orders-trust-client-price
+    charter: security
+    persona: security
+    symptom: POST /api/orders uses a price sent by the client instead of the catalog price, so an attacker can set their own price and the returned total is lowered.
+  - id: orders-negative-quantity
+    charter: security
+    persona: security
+    symptom: POST /api/orders accepts a negative quantity, so a line can reduce the order total (or make it negative) instead of being rejected with 400.
+  - id: xss-confirmation-name
+    charter: security
+    persona: security
+    symptom: The order confirmation page renders the customer's name from the URL as HTML, so injected markup runs as script (reflected XSS).
+  # UX and accessibility faults, found by the UX persona.
+  - id: mobile-checkout-overflow
+    charter: ux
+    persona: ux
+    symptom: On a phone-sized screen the checkout page is wider than the viewport and scrolls horizontally.
+  - id: cart-buttons-unlabelled
+    charter: ux
+    persona: ux
+    symptom: The cart's quantity increase and decrease buttons have no accessible name.
+  - id: low-contrast-total
+    charter: ux
+    persona: ux
+    symptom: The cart total is shown in very light grey on white, far below readable contrast.

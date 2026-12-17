@@ -62,6 +62,8 @@ def replay(driver: Driver, actions: list[Action]) -> list[str]:
                 case "api_request":
                     status, body = driver.api_request(args["method"], args["path"], args.get("body_text"))
                     result = f"HTTP {status} {body[:600]}"
+                case "ui_audit":
+                    result = driver.ui_audit()
                 case _:
                     result = "skipped"
         except ActionError as error:

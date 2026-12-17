@@ -17,6 +17,9 @@ form a hypothesis, try it, look at the result, and follow anything that looks wr
 - Checkout shows the same subtotal, tax and total as the cart, and validates: email
   format, full name of at least 3 characters, address of at least 5, city of at least 2,
   a 5-digit ZIP code, a 16-digit card number, MM/YY expiry and a 3-digit CVC.
+- Orders send each item's productId and quantity (an integer from 1 to 99) and the
+  customer's details; the server prices the order from the product catalog. The
+  confirmation page greets the customer by first name.
 - Placing an order calls POST /api/orders. On success the confirmation page shows the
   order id and the amount charged, which must equal the checkout total, and the cart is
   empty afterwards. If the order fails the page shows an error and the cart is kept.
@@ -27,6 +30,8 @@ form a hypothesis, try it, look at the result, and follow anything that looks wr
   GET /api/products/<id>/review, GET /api/products/<id>/review-summary,
   POST /api/orders (400 with error details for invalid input, 201 with orderId and
   total on success). The API should never answer 5xx to a valid request.
+- Every page works on a phone-sized screen without horizontal scrolling, every control has
+  an accessible name, and text meets WCAG AA contrast (4.5:1, or 3:1 for large text).
 
 # How to work
 - Start with a snapshot. Act on controls by the role and accessible name in the snapshot.
@@ -58,6 +63,16 @@ CHARTERS: dict[str, str] = {
         "Visit every product page. Check that each page works, the video review and transcript load, "
         "and that the AI review summary is consistent with the transcript: facts, numbers, sentiment and "
         "key moment times. Reload a summary or two to see whether it is stable."
+    ),
+    "ux": (
+        "Review the shop on a phone: the home page, a product page, the cart with two products in it, "
+        "and checkout. Check that each page fits the screen, every control can be identified by name, "
+        "and all text is readable."
+    ),
+    "security": (
+        "Probe the order flow as an attacker: tamper with POST /api/orders (prices, totals, quantities, "
+        "unknown products), try injecting markup into checkout fields and into the confirmation page's "
+        "URL parameters, and check what order data the app exposes."
     ),
     "api": (
         "Explore the HTTP API directly with api_request: every route with valid ids, unknown ids, and "

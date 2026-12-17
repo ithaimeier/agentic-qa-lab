@@ -13,7 +13,8 @@ def render_markdown(report: RunReport) -> str:
     stats = report.stats
     cost = f"${stats.cost_usd:.2f}" if stats.cost_usd is not None else "n/a"
     lines = [
-        f"# Exploration run: {report.charter}",
+        f"# Exploration run: {report.charter}"
+        + (f" ({report.persona} persona)" if report.persona != "tester" else ""),
         "",
         f"- Model: `{report.model}`  ",
         f"- Seeded faults: {', '.join(report.faults) or 'none (clean build)'}  ",

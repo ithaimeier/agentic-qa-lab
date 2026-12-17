@@ -16,8 +16,9 @@ from pathlib import Path
 from typing import Any
 
 from qa_lab.agent.models import RunReport, RunStats
+from qa_lab.agent.personas import PERSONAS, Persona
 from qa_lab.agent.prompts import BUDGET_EXHAUSTED, SYSTEM_PROMPT, kickoff_message
-from qa_lab.agent.tools import TOOLS, Driver, ToolBox
+from qa_lab.agent.tools import Driver, ToolBox, tools_for
 from qa_lab.config import estimate_cost
 from qa_lab.llm import ChatModel, Usage
 
@@ -35,9 +36,12 @@ def _jsonable(value: Any) -> Any:
 
 
 class Explorer:
-    def __init__(self, model: ChatModel, max_steps: int = 40) -> None:
+    def __init__(self, model: ChatModel, max_steps: int = 40, persona: Persona = PERSONAS["tester"]) -> None:
         self.model = model
         self.max_steps = max_steps
+        self.persona = persona
+        self.system = SYSTEM_PROMPT + persona.role
+        self.tools = tools_for(persona.extra_tools)
 
     def run(self, driver: Driver, charter: str, faults: tuple[str, ...], artifacts_dir: Path) -> RunReport:
         started = time.monotonic()
@@ -51,7 +55,7 @@ class Explorer:
         stopped_because = ""
 
         while True:
-            turn = self.model.turn(system=SYSTEM_PROMPT, messages=messages, tools=TOOLS)
+            turn = self.model.turn(system=self.system, messages=messages, tools=self.tools)
             usage += turn.usage
             messages.append({"role": "assistant", "content": turn.assistant_content})
             if not turn.tool_calls:
@@ -84,6 +88,7 @@ class Explorer:
 
         return RunReport(
             charter=charter,
+            persona=self.persona.name,
             faults=list(faults),
             model=self.model.model,
             findings=toolbox.findings,

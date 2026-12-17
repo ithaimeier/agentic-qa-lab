@@ -17,6 +17,7 @@ class FakeDriver:
         self.calls: list[str] = []
         self.pending: list[Signal] = []
         self.screenshots: list[Path] = []
+        self.audit = "No layout, naming or contrast problems found on this page."
 
     def emit(self, signal: Signal) -> None:
         self.pending.append(signal)
@@ -45,6 +46,10 @@ class FakeDriver:
     def api_request(self, method: str, path: str, body_text: str | None = None) -> tuple[int, str]:
         self.calls.append(f"api {method} {path}")
         return self.api.get(f"{method} {path}", (404, "{}"))
+
+    def ui_audit(self) -> str:
+        self.calls.append(f"ui_audit {self.url}")
+        return self.audit
 
     def screenshot(self, path: Path) -> None:
         self.screenshots.append(path)

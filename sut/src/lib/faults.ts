@@ -21,6 +21,12 @@ export const FAULT_IDS = [
   "ai-timestamps-out-of-range",
   "ai-unstable-output",
   "ai-schema-drift",
+  "orders-trust-client-price",
+  "orders-negative-quantity",
+  "xss-confirmation-name",
+  "mobile-checkout-overflow",
+  "cart-buttons-unlabelled",
+  "low-contrast-total",
 ] as const;
 
 export type FaultId = (typeof FAULT_IDS)[number];

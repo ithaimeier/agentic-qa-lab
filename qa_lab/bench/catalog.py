@@ -15,6 +15,7 @@ class Fault:
     id: str
     charter: str
     symptom: str
+    persona: str = "tester"
 
 
 def load_faults(path: Path = CATALOG, only: list[str] | None = None) -> list[Fault]:

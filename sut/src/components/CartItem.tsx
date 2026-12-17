@@ -10,6 +10,8 @@ export default function CartItem({ item }: { item: CartItemType }) {
   const removesFirst = useFault("remove-removes-first");
   const keepsZero = useFault("quantity-zero-kept");
   const qty3Fault = useFault("cart-subtotal-qty3");
+  // Seeded fault cart-buttons-unlabelled: icon-only buttons with no accessible name.
+  const unlabelled = useFault("cart-buttons-unlabelled");
 
   const decrease = () => {
     if (keepsZero && item.quantity === 1) {
@@ -56,9 +58,9 @@ export default function CartItem({ item }: { item: CartItemType }) {
           onClick={decrease}
           className="w-8 h-8 flex items-center justify-center border rounded hover:bg-gray-100"
           data-testid="decrease-quantity-btn"
-          aria-label={`Decrease quantity of ${item.name}`}
+          aria-label={unlabelled ? undefined : `Decrease quantity of ${item.name}`}
         >
-          -
+          {unlabelled ? <span aria-hidden="true">-</span> : "-"}
         </button>
         <span
           className="w-12 text-center font-semibold"
@@ -72,9 +74,9 @@ export default function CartItem({ item }: { item: CartItemType }) {
           onClick={() => updateQuantity(item.id, item.quantity + 1)}
           className="w-8 h-8 flex items-center justify-center border rounded hover:bg-gray-100"
           data-testid="increase-quantity-btn"
-          aria-label={`Increase quantity of ${item.name}`}
+          aria-label={unlabelled ? undefined : `Increase quantity of ${item.name}`}
         >
-          +
+          {unlabelled ? <span aria-hidden="true">+</span> : "+"}
         </button>
       </div>
 

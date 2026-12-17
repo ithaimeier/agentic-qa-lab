@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const { subtotal, total } = priceOrder(validation.order);
+  const { subtotal, total } = priceOrder(validation.order, faults);
   return NextResponse.json(
     { orderId: newOrderId(), subtotal, total },
     { status: 201 },

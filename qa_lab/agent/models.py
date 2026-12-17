@@ -11,6 +11,10 @@ Category = Literal["functional", "calculation", "validation", "crash", "api", "a
 VerificationStatus = Literal["confirmed", "not-reproduced", "unverified"]
 
 
+# ui_audit changes nothing, but replaying it puts a fresh measurement in front of the verifier.
+REPLAYABLE = {"navigate", "click", "fill", "press", "go_back", "api_request", "ui_audit"}
+
+
 class Action(BaseModel):
     """One tool call the agent made. Replayable actions rebuild the state a finding was seen in."""
 
@@ -22,7 +26,7 @@ class Action(BaseModel):
 
     @property
     def replayable(self) -> bool:
-        return self.ok and self.tool in {"navigate", "click", "fill", "press", "go_back", "api_request"}
+        return self.ok and self.tool in REPLAYABLE
 
 
 class FindingReport(BaseModel):
@@ -60,6 +64,7 @@ class RunStats(BaseModel):
 
 class RunReport(BaseModel):
     charter: str
+    persona: str = "tester"
     faults: list[str]
     model: str
     findings: list[Finding]

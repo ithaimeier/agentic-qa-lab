@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from qa_lab.agent.personas import PERSONAS
 from qa_lab.agent.prompts import CHARTERS
 from qa_lab.agent.session import explore_and_verify, run_dir
 from qa_lab.bench.catalog import load_faults
@@ -19,10 +20,10 @@ def _faults(value: str | None) -> tuple[str, ...]:
 
 def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
     faults = _faults(args.faults) or settings.faults
-    out = run_dir(settings, args.charter)
+    out = run_dir(settings, args.charter if args.persona == "tester" else f"{args.charter}-{args.persona}")
     agent = make_model(settings.agent_model, settings.agent_effort)
     verifier = make_model(settings.judge_model)
-    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out)
+    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, args.persona)
     print(
         f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
     )
@@ -64,7 +65,16 @@ def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
             return 2
         model = make_model(settings.agent_model, settings.agent_effort)
         judge = make_model(settings.judge_model)
-        agent_result = run_agent_bench(settings, model, judge, faults, args.repeats, not args.no_clean)
+        agent_result = run_agent_bench(
+            settings,
+            model,
+            judge,
+            faults,
+            args.repeats,
+            not args.no_clean,
+            resume=not args.fresh,
+            persona=args.persona,
+        )
     table = render(faults, agent_result, suite)
     print(table)
     out = Path(args.output)
@@ -80,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     explore = sub.add_parser("explore", help="Run the exploring agent on one charter")
     explore.add_argument("--charter", choices=sorted(CHARTERS), required=True)
     explore.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
+    explore.add_argument("--persona", choices=sorted(PERSONAS), default="tester")
     explore.set_defaults(func=cmd_explore)
 
     evals = sub.add_parser("eval", help="Evaluate the AI review summaries; exits 1 on a failed gate")
@@ -98,9 +109,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent", action="store_true", help="Run the exploring agent once per fault (costs money)"
     )
     bench.add_argument("--faults")
+    bench.add_argument(
+        "--persona",
+        choices=sorted(PERSONAS),
+        help="Run every fault with this persona instead of its own, to compare personas",
+    )
     bench.add_argument("--repeats", type=int, default=1)
     bench.add_argument("--no-clean", action="store_true", help="Skip the clean-build baseline runs")
     bench.add_argument("--yes", action="store_true", help="Confirm the agent benchmark's model spend")
+    bench.add_argument(
+        "--fresh", action="store_true", help="Re-run every agent run instead of resuming saved results"
+    )
     bench.add_argument("--output", default="reports/bench.md")
     bench.set_defaults(func=cmd_bench)
     return parser

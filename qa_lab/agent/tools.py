@@ -28,6 +28,7 @@ class Driver(Protocol):
     def snapshot(self) -> str: ...
     def api_request(self, method: str, path: str, body_text: str | None = None) -> tuple[int, str]: ...
     def screenshot(self, path: Path) -> None: ...
+    def ui_audit(self) -> str: ...
     def new_signals(self) -> list[Signal]: ...
 
 
@@ -95,6 +96,13 @@ TOOLS: list[dict[str, Any]] = [
         ["method", "path", "body_text"],
     ),
     _tool(
+        "ui_audit",
+        "Measure the current page in the browser: horizontal overflow, controls without an accessible "
+        "name, images without alt text, and text below WCAG AA contrast.",
+        {},
+        [],
+    ),
+    _tool(
         "report_finding",
         "Report one bug you have observed. Report each distinct bug once, with steps someone else can "
         "follow from a fresh session, and expected versus actual behaviour.",
@@ -118,6 +126,14 @@ TOOLS: list[dict[str, Any]] = [
         ["summary"],
     ),
 ]
+
+
+OPTIONAL_TOOLS = {"ui_audit"}
+
+
+def tools_for(extra: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+    """The core tools plus the optional ones a persona asks for, in a fixed order."""
+    return [tool for tool in TOOLS if tool["name"] not in OPTIONAL_TOOLS or tool["name"] in extra]
 
 
 class ToolBox:
@@ -172,6 +188,8 @@ class ToolBox:
             case "api_request":
                 status, body = self.driver.api_request(args["method"], args["path"], args.get("body_text"))
                 return f"HTTP {status}\n{body}"
+            case "ui_audit":
+                return self.driver.ui_audit()
             case "report_finding":
                 return self._report(FindingReport.model_validate(args))
             case "finish":

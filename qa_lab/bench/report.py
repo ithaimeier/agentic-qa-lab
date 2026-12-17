@@ -13,16 +13,26 @@ def render(
     suite: tuple[SuiteRun, list[SuiteRun]] | None,
 ) -> str:
     suite_by_fault = {run.fault: run for run in suite[1]} if suite else {}
-    header = "| fault | charter |" + (" scripted suite |" if suite else "") + (" agent |" if agent else "")
+    header = (
+        "| fault | charter | persona |"
+        + (" scripted suite |" if suite else "")
+        + (" agent |" if agent else "")
+    )
     lines = [header, "|" + "---|" * (header.count("|") - 1)]
     for fault in faults:
-        row = f"| {fault.id} | {fault.charter} |"
+        personas = {r.persona for r in agent.fault_runs if r.fault == fault.id} if agent else set()
+        row = f"| {fault.id} | {fault.charter} | {', '.join(sorted(personas)) or fault.persona} |"
         if suite:
             run = suite_by_fault[fault.id]
             row += f" {'caught' if run.caught else 'missed'} |"
         if agent:
-            runs = [r for r in agent.fault_runs if r.fault == fault.id]
-            row += f" {sum(r.detected for r in runs)}/{len(runs)} |"
+            runs = agent.completed(fault.id)
+            errors = agent.errors(fault.id)
+            row += (
+                f" {sum(r.detected for r in runs)}/{len(runs)}"
+                + (f" ({errors} errored)" if errors else "")
+                + " |"
+            )
         lines.append(row)
     lines.append("")
     if suite:
@@ -32,10 +42,12 @@ def render(
     if agent:
         detected = sum(agent.detection_rate(fault.id) > 0 for fault in faults)
         clean_confirmed = [title for run in agent.clean_runs for title in run.confirmed_titles]
+        clean_errors = sum(run.error is not None for run in agent.clean_runs)
         lines.append(
             f"Agent: detected {detected}/{len(faults)} faults at least once; "
             f"{len(clean_confirmed)} confirmed findings on clean builds"
             + (f" (to triage: {'; '.join(clean_confirmed)})" if clean_confirmed else "")
+            + (f"; {clean_errors} clean runs errored" if clean_errors else "")
             + f"; total cost ${agent.total_cost}."
         )
     return "\n".join(lines)

@@ -3,7 +3,7 @@ import type { FaultId } from "@/lib/faults";
 import { subtotal, total } from "@/lib/pricing";
 
 export interface OrderRequest {
-  items: Array<{ productId: string; quantity: number }>;
+  items: Array<{ productId: string; quantity: number; price?: unknown }>;
   customer: {
     email: string;
     fullName: string;
@@ -24,7 +24,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validateItems(items: unknown, details: Record<string, string>): void {
+function validateItems(
+  items: unknown,
+  details: Record<string, string>,
+  faults: FaultId[],
+): void {
+  // Seeded fault orders-negative-quantity: only zero is rejected, so negative lines go through.
+  const allowsNegative = faults.includes("orders-negative-quantity");
   if (!Array.isArray(items) || items.length === 0) {
     details.items = "At least one item is required";
     return;
@@ -40,7 +46,7 @@ function validateItems(items: unknown, details: Record<string, string>): void {
     if (
       typeof quantity !== "number" ||
       !Number.isInteger(quantity) ||
-      quantity < 1 ||
+      (allowsNegative ? quantity === 0 : quantity < 1) ||
       quantity > 99
     ) {
       details[`items[${index}].quantity`] =
@@ -76,18 +82,26 @@ export function validateOrder(
 ): OrderValidation {
   const details: Record<string, string> = {};
   const b = isRecord(body) ? body : {};
-  validateItems(b.items, details);
+  validateItems(b.items, details, faults);
   validateCustomer(b.customer, details, faults);
   if (Object.keys(details).length > 0) return { ok: false, details };
   return { ok: true, order: b as unknown as OrderRequest };
 }
 
-export function priceOrder(order: OrderRequest): {
+export function priceOrder(
+  order: OrderRequest,
+  faults: FaultId[] = [],
+): {
   subtotal: number;
   total: number;
 } {
+  // Seeded fault orders-trust-client-price: a price sent by the client replaces the catalog price.
+  const trustsClient = faults.includes("orders-trust-client-price");
   const lines = order.items.map((item) => ({
-    price: products.find((product) => product.id === item.productId)!.price,
+    price:
+      trustsClient && typeof item.price === "number"
+        ? item.price
+        : products.find((product) => product.id === item.productId)!.price,
     quantity: item.quantity,
   }));
   const amount = subtotal(lines);
