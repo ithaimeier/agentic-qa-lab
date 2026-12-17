@@ -27,7 +27,7 @@ export default function CartItem({ item }: { item: CartItemType }) {
 
   return (
     <div
-      className="flex items-center gap-4 py-4 border-b"
+      className="flex flex-wrap items-center gap-4 py-4 border-b"
       data-testid={`cart-item-${item.id}`}
     >
       <div className="relative h-20 w-20 flex-shrink-0 bg-gray-200 rounded">
@@ -40,7 +40,7 @@ export default function CartItem({ item }: { item: CartItemType }) {
         />
       </div>
 
-      <div className="flex-1">
+      <div className="flex-1 min-w-[8rem]">
         <h3
           className="font-semibold text-gray-900"
           data-testid="cart-item-name"
