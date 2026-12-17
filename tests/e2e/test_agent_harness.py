@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from playwright.sync_api import Browser
 from pydantic import BaseModel
 
@@ -136,3 +137,39 @@ def test_replay_waits_for_the_next_page_after_client_side_navigation(browser: Br
         quantity = session.page.get_by_label("Quantity of Smart Watch", exact=True).inner_text()
     assert all(line.endswith("-> ok") for line in log), log
     assert quantity == "2"
+
+
+CHECKOUT_FIELDS = {
+    "Email": "a@example.com",
+    "Full Name": "Dana Levi",
+    "Address": "1 Main St",
+    "City": "Haifa",
+    "ZIP Code": "31000",
+    "Card Number": "4242424242424242",
+    "Expiry Date": "12/29",
+    "CVC": "123",
+}
+
+
+@pytest.mark.parametrize(("faults", "outcome"), [((), "/success"), (("orders-500-backpack",), "http-5xx")])
+def test_an_action_waits_for_the_requests_and_navigation_it_triggers(
+    browser: Browser, sut: str, faults: tuple[str, ...], outcome: str
+) -> None:
+    # Placing an order is a click that starts a fetch and then a client-side navigation.
+    # The observation right after the click must show their result, not "Processing...".
+    with BrowserSession(sut, faults, browser=browser) as session:
+        session.navigate("/")
+        session.click("button", "Add Laptop Backpack to cart")
+        session.click("link", "Cart 1")
+        session.click("link", "Proceed to Checkout")
+        for label, value in CHECKOUT_FIELDS.items():
+            session.fill(label, value)
+        pay = session.page.get_by_test_id("place-order-btn").inner_text()
+        session.click("button", pay)
+        snapshot = session.snapshot()
+        kinds = {signal.kind for signal in session.new_signals()}
+    assert "Processing" not in snapshot
+    if outcome == "/success":
+        assert "/success" in snapshot.splitlines()[0]
+    else:
+        assert outcome in kinds and "could not place your order" in snapshot

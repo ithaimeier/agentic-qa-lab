@@ -9,6 +9,7 @@ looking for them.
 
 from __future__ import annotations
 
+import time
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +36,7 @@ SNAPSHOT_LIMIT = 8000
 BODY_LIMIT = 4000
 ACTION_TIMEOUT_MS = 5000
 SETTLE_TIMEOUT_MS = 3000
+QUIET_MS = 150
 
 
 class ActionError(Exception):
@@ -68,6 +70,7 @@ class BrowserSession:
         self.trace_path = trace_path
         self.signals: list[Signal] = []
         self._seen = 0
+        self._inflight: set[Request] = set()
         self._pw: Playwright | None = None
         self._browser: Browser | None = browser
         self._owns_browser = browser is None
@@ -131,6 +134,7 @@ class BrowserSession:
                 )
 
         def on_request_failed(request: Request) -> None:
+            self._inflight.discard(request)
             failure = request.failure or ""
             if urlparse(request.url).netloc == origin and "ERR_ABORTED" not in failure:
                 self.signals.append(
@@ -141,6 +145,8 @@ class BrowserSession:
         page.on("pageerror", on_page_error)
         page.on("response", on_response)
         page.on("requestfailed", on_request_failed)
+        page.on("request", self._inflight.add)
+        page.on("requestfinished", self._inflight.discard)
 
     def new_signals(self) -> list[Signal]:
         fresh = self.signals[self._seen :]
@@ -148,10 +154,21 @@ class BrowserSession:
         return fresh
 
     def _settle(self) -> None:
-        # Pages fetch the review and summary after first render; let those requests finish
-        # so the next observation reflects the result of the action, not a loading state.
+        """Waits until the requests an action started, and any navigation they lead to, are done.
+
+        A click can start a fetch whose response triggers a client-side navigation, which
+        fetches again. wait_for_load_state("networkidle") does not cover this: it only
+        tracks the document load and returns at once after it. Instead, requests are
+        tracked as they start and finish, and the page counts as settled after two quiet
+        polls in a row, so the next observation shows the result rather than a loading state.
+        """
+        deadline = time.monotonic() + SETTLE_TIMEOUT_MS / 1000
+        quiet_polls = 0
+        while quiet_polls < 2 and time.monotonic() < deadline:
+            self.page.wait_for_timeout(QUIET_MS)  # also lets Playwright deliver request events
+            quiet_polls = 0 if self._inflight else quiet_polls + 1
         with suppress(PlaywrightTimeout):
-            self.page.wait_for_load_state("networkidle", timeout=SETTLE_TIMEOUT_MS)
+            self.page.wait_for_load_state("load", timeout=SETTLE_TIMEOUT_MS)
 
     def navigate(self, path: str) -> None:
         if not path.startswith("/"):
