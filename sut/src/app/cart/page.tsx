@@ -4,14 +4,23 @@ import Link from 'next/link';
 import CartItem from '@/components/CartItem';
 import { useFault } from '@/components/FaultsProvider';
 import { subtotal, tax, total } from '@/lib/pricing';
-import { useCartStore } from '@/store/useCartStore';
+import { useCartHydrated, useCartStore } from '@/store/useCartStore';
 
 export default function CartPage() {
   const items = useCartStore((state) => state.items);
+  const hydrated = useCartHydrated();
   const qty3Fault = useFault('cart-subtotal-qty3');
   // Seeded fault low-contrast-total: the total is almost invisible on the white panel.
   const faintTotal = useFault('low-contrast-total');
   const totalPrice = subtotal(items, { qty3Fault });
+
+  if (!hydrated) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16" data-testid="cart-loading">
+        <p className="text-gray-600">Loading your cart...</p>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

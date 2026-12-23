@@ -4,13 +4,14 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useFault } from '@/components/FaultsProvider';
 import { subtotal, tax, total, TAX_RATE } from '@/lib/pricing';
-import { useCartStore } from '@/store/useCartStore';
+import { useCartHydrated, useCartStore } from '@/store/useCartStore';
 
 const CHECKOUT_TAX_RATE_WITH_FAULT = 0.08;
 
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, clearCart } = useCartStore();
+  const hydrated = useCartHydrated();
   const qty3Fault = useFault('cart-subtotal-qty3');
   const overflowFault = useFault('mobile-checkout-overflow');
   const taxRate = useFault('checkout-tax-mismatch') ? CHECKOUT_TAX_RATE_WITH_FAULT : TAX_RATE;
@@ -33,12 +34,12 @@ export default function CheckoutPage() {
   });
 
   useEffect(() => {
-    if (items.length === 0 && !isSubmittingRef.current) {
+    if (hydrated && items.length === 0 && !isSubmittingRef.current) {
       router.push('/cart');
     }
-  }, [items.length, router]);
+  }, [hydrated, items.length, router]);
 
-  if (items.length === 0 && !isSubmittingRef.current) {
+  if (!hydrated || (items.length === 0 && !isSubmittingRef.current)) {
     return null;
   }
 

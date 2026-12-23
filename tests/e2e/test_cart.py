@@ -51,3 +51,17 @@ def test_cart_survives_a_reload(page: Page) -> None:
     cart = CartPage(page).open()
     page.reload()
     expect(cart.quantity(WATCH)).to_have_text("1")
+
+
+@pytest.mark.parametrize("path", ["/", "/cart", "/checkout", "/products/prod-1"])
+def test_pages_load_without_errors_when_the_cart_has_items(page: Page, path: str) -> None:
+    # The saved cart used to load before React hydrated, so every page with items in the cart
+    # threw React error #418 (hydration mismatch) and re-rendered from scratch.
+    HomePage(page).open().add_to_cart(WATCH)
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.goto(path)
+    # The badge shows once the saved cart has loaded, which is after hydration: by then a
+    # hydration error would have been thrown.
+    expect(page.get_by_test_id("cart-count")).to_have_text("1")
+    assert errors == []

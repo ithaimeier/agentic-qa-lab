@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { useSyncExternalStore } from 'react';
 import { persist } from 'zustand/middleware';
 
 export interface Product {
@@ -84,6 +85,19 @@ export const useCartStore = create<CartStore>()(
     }),
     {
       name: 'cart-storage',
+      // Loading the saved cart before React hydrates made the first browser render differ
+      // from the server's HTML (React error #418 on every page with items in the cart).
+      // CartHydration loads it right after hydration instead.
+      skipHydration: true,
     }
   )
 );
+
+/** False until the saved cart is loaded: pages that branch on an empty cart wait for it. */
+export function useCartHydrated(): boolean {
+  return useSyncExternalStore(
+    (onChange) => useCartStore.persist.onFinishHydration(onChange),
+    () => useCartStore.persist.hasHydrated(),
+    () => false,
+  );
+}

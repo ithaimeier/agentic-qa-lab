@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import "./globals.css";
+import CartHydration from "@/components/CartHydration";
 import Header from "@/components/Header";
 import { FaultsProvider } from "@/components/FaultsProvider";
 import { FAULT_COOKIE, parseFaults } from "@/lib/faults";
@@ -25,6 +26,7 @@ export default async function RootLayout({
     <html lang="en">
       <body className="font-sans">
         <FaultsProvider faults={faults}>
+          <CartHydration />
           <Header />
           <main className="min-h-screen bg-gray-50">{children}</main>
         </FaultsProvider>
