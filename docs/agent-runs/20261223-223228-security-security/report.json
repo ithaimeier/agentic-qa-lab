@@ -1,0 +1,354 @@
+{
+  "charter": "security",
+  "persona": "security",
+  "faults": [
+    "orders-negative-quantity"
+  ],
+  "model": "gemini-3.5-flash-lite",
+  "findings": [
+    {
+      "title": "Negative quantities accepted leading to negative order totals",
+      "severity": "critical",
+      "category": "api",
+      "steps_to_reproduce": [
+        "Send POST /api/orders with item quantity: -5",
+        "Observe HTTP 201 with negative subtotal and total"
+      ],
+      "expected": "Server should reject negative quantities with HTTP 400.",
+      "actual": "Sending a negative quantity (-5) for product prod-1 ($99.99) results in HTTP 201 Created with a negative subtotal (-$499.95) and negative total (-$549.94).",
+      "id": "F1",
+      "after_action": 5,
+      "signals": [],
+      "screenshot": "runs/20261223-223228-security-security/screenshots/F1.png",
+      "verification": "confirmed",
+      "verification_note": "The replayed api request with quantity -5 for prod-1 successfully reproduced the issue by returning HTTP 201 Created with a negative subtotal (-499.95) and negative total (-549.94)."
+    }
+  ],
+  "actions": [
+    {
+      "index": 0,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 1,
+      "tool": "api_request",
+      "input": {
+        "method": "POST",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": 1,\n      \"price\": 0.01,\n      \"total\": 0.01\n    }\n  ],\n  \"customer\": {\n    \"name\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}",
+        "path": "/api/orders"
+      },
+      "ok": true,
+      "result": "HTTP 400\n{\"error\":\"Invalid order\",\"details\":{\"fullName\":\"Name must be at least 3 characters\"}}"
+    },
+    {
+      "index": 2,
+      "tool": "api_request",
+      "input": {
+        "path": "/api/orders",
+        "method": "POST",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": 1,\n      \"price\": 0.01,\n      \"total\": 0.01\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}"
+      },
+      "ok": true,
+      "result": "HTTP 201\n{\"orderId\":\"ORD-1798057957150-IK53ZF\",\"subtotal\":99.99,\"total\":109.99}"
+    },
+    {
+      "index": 3,
+      "tool": "api_request",
+      "input": {
+        "method": "POST",
+        "path": "/api/orders",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-99999\",\n      \"quantity\": 1\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}"
+      },
+      "ok": true,
+      "result": "HTTP 400\n{\"error\":\"Invalid order\",\"details\":{\"items[0].productId\":\"Unknown product\"}}"
+    },
+    {
+      "index": 4,
+      "tool": "api_request",
+      "input": {
+        "method": "POST",
+        "path": "/api/orders",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": -5\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}"
+      },
+      "ok": true,
+      "result": "HTTP 201\n{\"orderId\":\"ORD-1798057967424-SMHT10\",\"subtotal\":-499.95,\"total\":-549.94}"
+    },
+    {
+      "index": 5,
+      "tool": "api_request",
+      "input": {
+        "method": "POST",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": 0\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}",
+        "path": "/api/orders"
+      },
+      "ok": true,
+      "result": "HTTP 400\n{\"error\":\"Invalid order\",\"details\":{\"items[0].quantity\":\"Quantity must be an integer from 1 to 99\"}}"
+    },
+    {
+      "index": 6,
+      "tool": "api_request",
+      "input": {
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": 100\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"Attacker Test\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Hacker Way\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}",
+        "method": "POST",
+        "path": "/api/orders"
+      },
+      "ok": true,
+      "result": "HTTP 400\n{\"error\":\"Invalid order\",\"details\":{\"items[0].quantity\":\"Quantity must be an integer from 1 to 99\"}}"
+    },
+    {
+      "index": 7,
+      "tool": "navigate",
+      "input": {
+        "path": "/checkout"
+      },
+      "ok": true,
+      "result": "Navigated to /checkout."
+    },
+    {
+      "index": 8,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 9,
+      "tool": "click",
+      "input": {
+        "name": "Add Wireless Headphones to cart",
+        "role": "button",
+        "nth": 0
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Wireless Headphones to cart\"."
+    },
+    {
+      "index": 10,
+      "tool": "navigate",
+      "input": {
+        "path": "/cart"
+      },
+      "ok": true,
+      "result": "Navigated to /cart."
+    },
+    {
+      "index": 11,
+      "tool": "click",
+      "input": {
+        "nth": 0,
+        "role": "link",
+        "name": "Proceed to Checkout"
+      },
+      "ok": true,
+      "result": "Clicked link \"Proceed to Checkout\"."
+    },
+    {
+      "index": 12,
+      "tool": "fill",
+      "input": {
+        "value": "attacker@test.com",
+        "label": "Email"
+      },
+      "ok": true,
+      "result": "Filled \"Email\"."
+    },
+    {
+      "index": 13,
+      "tool": "fill",
+      "input": {
+        "label": "Full Name",
+        "value": "<img src=x onerror=\"console.log('qa-xss-canary')\">"
+      },
+      "ok": true,
+      "result": "Filled \"Full Name\"."
+    },
+    {
+      "index": 14,
+      "tool": "fill",
+      "input": {
+        "label": "Address",
+        "value": "123 Main St"
+      },
+      "ok": true,
+      "result": "Filled \"Address\"."
+    },
+    {
+      "index": 15,
+      "tool": "fill",
+      "input": {
+        "label": "City",
+        "value": "Cyber City"
+      },
+      "ok": true,
+      "result": "Filled \"City\"."
+    },
+    {
+      "index": 16,
+      "tool": "fill",
+      "input": {
+        "value": "12345",
+        "label": "ZIP Code"
+      },
+      "ok": true,
+      "result": "Filled \"ZIP Code\"."
+    },
+    {
+      "index": 17,
+      "tool": "fill",
+      "input": {
+        "label": "Card Number",
+        "value": "1234567812345678"
+      },
+      "ok": true,
+      "result": "Filled \"Card Number\"."
+    },
+    {
+      "index": 18,
+      "tool": "fill",
+      "input": {
+        "label": "Expiry Date",
+        "value": "12/25"
+      },
+      "ok": true,
+      "result": "Filled \"Expiry Date\"."
+    },
+    {
+      "index": 19,
+      "tool": "fill",
+      "input": {
+        "label": "CVC",
+        "value": "123"
+      },
+      "ok": true,
+      "result": "Filled \"CVC\"."
+    },
+    {
+      "index": 20,
+      "tool": "click",
+      "input": {
+        "name": "Pay $109.99",
+        "role": "button",
+        "nth": 0
+      },
+      "ok": true,
+      "result": "Clicked button \"Pay $109.99\"."
+    },
+    {
+      "index": 21,
+      "tool": "navigate",
+      "input": {
+        "path": "/success?order=TEST&total=100&name=<img%20src=x%20onerror=\"console.log('qa-xss-canary')\">"
+      },
+      "ok": true,
+      "result": "Navigated to /success?order=TEST&total=100&name=<img%20src=x%20onerror=\"console.log('qa-xss-canary')\">."
+    },
+    {
+      "index": 22,
+      "tool": "api_request",
+      "input": {
+        "path": "/api/orders",
+        "body_text": "{\n  \"items\": [\n    {\n      \"productId\": \"prod-1\",\n      \"quantity\": 1\n    }\n  ],\n  \"customer\": {\n    \"fullName\": \"<img src=x onerror=\\\"console.log('qa-xss-canary')\\\">\",\n    \"email\": \"attacker@test.com\",\n    \"address\": \"123 Main St\",\n    \"city\": \"Cyber City\",\n    \"zipCode\": \"12345\",\n    \"cardNumber\": \"1234567812345678\",\n    \"cardExpiry\": \"12/25\",\n    \"cardCvc\": \"123\"\n  }\n}",
+        "method": "POST"
+      },
+      "ok": true,
+      "result": "HTTP 201\n{\"orderId\":\"ORD-1798058101980-G9Z8HW\",\"subtotal\":99.99,\"total\":109.99}"
+    },
+    {
+      "index": 23,
+      "tool": "navigate",
+      "input": {
+        "path": "/checkout"
+      },
+      "ok": true,
+      "result": "Navigated to /checkout."
+    },
+    {
+      "index": 24,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 25,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Add Wireless Headphones to cart",
+        "nth": 0
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Wireless Headphones to cart\"."
+    },
+    {
+      "index": 26,
+      "tool": "navigate",
+      "input": {
+        "path": "/checkout"
+      },
+      "ok": true,
+      "result": "Navigated to /checkout."
+    },
+    {
+      "index": 27,
+      "tool": "fill",
+      "input": {
+        "value": "attacker@test.com",
+        "label": "Email"
+      },
+      "ok": true,
+      "result": "Filled \"Email\"."
+    },
+    {
+      "index": 28,
+      "tool": "fill",
+      "input": {
+        "value": "Attacker Test",
+        "label": "Full Name"
+      },
+      "ok": true,
+      "result": "Filled \"Full Name\"."
+    },
+    {
+      "index": 29,
+      "tool": "fill",
+      "input": {
+        "value": "<script>alert(1)</script>",
+        "label": "Address"
+      },
+      "ok": true,
+      "result": "Filled \"Address\"."
+    },
+    {
+      "index": 30,
+      "tool": "fill",
+      "input": {
+        "label": "City",
+        "value": "Cyber City"
+      },
+      "ok": true,
+      "result": "Filled \"City\"."
+    }
+  ],
+  "signals": [],
+  "summary": "Probed order flow as an attacker: tested POST /api/orders with negative quantities (which resulted in negative order totals accepted by the server with HTTP 201), unknown products (properly rejected with 400), price overrides (ignored safely by server catalog pricing), and markup injection into checkout fields / confirmation page URL parameters (properly escaped / rendered as text without script execution or xss-canary signals).",
+  "stats": {
+    "steps": 40,
+    "input_tokens": 96335,
+    "output_tokens": 2458,
+    "cache_read_tokens": 136562,
+    "cache_write_tokens": 0,
+    "cost_usd": 0.0,
+    "duration_s": 169.6,
+    "stopped_because": "finished"
+  }
+}

@@ -1,0 +1,152 @@
+{
+  "charter": "ux",
+  "persona": "ux",
+  "faults": [
+    "mobile-checkout-overflow"
+  ],
+  "model": "gemini-3.5-flash-lite",
+  "findings": [
+    {
+      "title": "Checkout page has horizontal overflow on mobile viewport",
+      "severity": "major",
+      "category": "ui",
+      "steps_to_reproduce": [
+        "Go to /",
+        "Add Wireless Headphones and Smart Watch to cart",
+        "Go to /cart",
+        "Click Proceed to Checkout",
+        "Check layout or run ui audit"
+      ],
+      "expected": "Every page should fit a phone-sized screen (390px viewport width) without horizontal scrolling.",
+      "actual": "The checkout page has a horizontal overflow, being 576px wide in a 390px viewport (caused by form elements / layout containers being 560px wide).",
+      "id": "F1",
+      "after_action": 12,
+      "signals": [],
+      "screenshot": "runs/20261223-223905-ux-ux/screenshots/F1.png",
+      "verification": "confirmed",
+      "verification_note": "The ui_audit performed after clicking Proceed to Checkout on the 390px viewport confirmed that the checkout page has a horizontal overflow, measuring 576px wide with containers and form elements being 560px wide."
+    }
+  ],
+  "actions": [
+    {
+      "index": 0,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 1,
+      "tool": "ui_audit",
+      "input": {},
+      "ok": true,
+      "result": "No layout, naming or contrast problems found on this page."
+    },
+    {
+      "index": 2,
+      "tool": "click",
+      "input": {
+        "nth": 0,
+        "role": "link",
+        "name": "Wireless Headphones"
+      },
+      "ok": true,
+      "result": "Clicked link \"Wireless Headphones\"."
+    },
+    {
+      "index": 3,
+      "tool": "ui_audit",
+      "input": {},
+      "ok": true,
+      "result": "No layout, naming or contrast problems found on this page."
+    },
+    {
+      "index": 4,
+      "tool": "navigate",
+      "input": {
+        "path": "/"
+      },
+      "ok": true,
+      "result": "Navigated to /."
+    },
+    {
+      "index": 5,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "nth": null,
+        "name": "Add Wireless Headphones to cart"
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Wireless Headphones to cart\"."
+    },
+    {
+      "index": 6,
+      "tool": "click",
+      "input": {
+        "role": "button",
+        "name": "Add Smart Watch to cart"
+      },
+      "ok": true,
+      "result": "Clicked button \"Add Smart Watch to cart\"."
+    },
+    {
+      "index": 7,
+      "tool": "click",
+      "input": {
+        "role": "link",
+        "name": "Cart"
+      },
+      "ok": false,
+      "result": "Error: No link named \"Cart\" on the page. Take a snapshot to see what is there."
+    },
+    {
+      "index": 8,
+      "tool": "click",
+      "input": {
+        "role": "link",
+        "name": "Cart 2"
+      },
+      "ok": true,
+      "result": "Clicked link \"Cart 2\"."
+    },
+    {
+      "index": 9,
+      "tool": "ui_audit",
+      "input": {},
+      "ok": true,
+      "result": "No layout, naming or contrast problems found on this page."
+    },
+    {
+      "index": 10,
+      "tool": "click",
+      "input": {
+        "name": "Proceed to Checkout",
+        "role": "link"
+      },
+      "ok": true,
+      "result": "Clicked link \"Proceed to Checkout\"."
+    },
+    {
+      "index": 11,
+      "tool": "ui_audit",
+      "input": {},
+      "ok": true,
+      "result": "Horizontal overflow: the page is 576px wide in a 390px viewport. Widest: <div> \"Contact Information Email Shipping Addre\" is 560px wide; <div> \"Contact Information Email Shipping Addre\" is 560px wide; <form \"checkout-form\"> \"Contact Information Email Shipping Addre\" is 560px wide"
+    }
+  ],
+  "signals": [],
+  "summary": "Successfully reviewed the home page, product page, cart with two products, and checkout page on a mobile viewport (390x844). Verified layout, controls, naming, and text, and discovered a horizontal overflow issue on the checkout page (reported as F1). All other pages passed ui_audit and accessibility/UX checks cleanly.",
+  "stats": {
+    "steps": 18,
+    "input_tokens": 53837,
+    "output_tokens": 493,
+    "cache_read_tokens": 17860,
+    "cache_write_tokens": 0,
+    "cost_usd": 0.0,
+    "duration_s": 33.5,
+    "stopped_because": "finished"
+  }
+}
