@@ -74,6 +74,9 @@ class CartPage:
 
     def checkout(self) -> None:
         self.page.get_by_role("link", name="Proceed to Checkout").click()
+        # The link navigates on the client. Wait for the next page, so that whatever comes next
+        # (page.evaluate, a screenshot) sees checkout and not the cart.
+        expect(self.page.get_by_role("heading", name="Checkout", exact=True)).to_be_visible()
 
 
 class CheckoutPage:
