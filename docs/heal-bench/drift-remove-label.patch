@@ -1,0 +1,11 @@
+--- a/tests/pages/shop.py
++++ b/tests/pages/shop.py
+@@ -67,7 +67,7 @@
+         self.page.get_by_role("button", name=f"Decrease quantity of {product}").click()
+ 
+     def remove(self, product: str) -> None:
+-        self.page.get_by_role("button", name=f"Remove {product}").click()
++        self.page.get_by_role("button", name=f"Delete {product}").click()
+ 
+     def amount(self, test_id: str) -> float:
+         return money(self.page.get_by_test_id(test_id).inner_text())

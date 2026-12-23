@@ -1,0 +1,11 @@
+--- a/tests/pages/shop.py
++++ b/tests/pages/shop.py
+@@ -73,7 +73,7 @@
+         return money(self.page.get_by_test_id(test_id).inner_text())
+ 
+     def checkout(self) -> None:
+-        self.page.get_by_role("link", name="Proceed to Checkout").click()
++        self.page.get_by_role("link", name="Go to checkout").click()
+ 
+ 
+ class CheckoutPage:

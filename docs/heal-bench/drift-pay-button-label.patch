@@ -1,0 +1,11 @@
+--- a/tests/pages/shop.py
++++ b/tests/pages/shop.py
+@@ -97,7 +97,7 @@
+ 
+     @property
+     def pay_button(self) -> Locator:
+-        return self.page.get_by_role("button", name=re.compile(r"^Pay \$"))
++        return self.page.get_by_role("button", name=re.compile(r"^Place order · \$"))
+ 
+     def place_order(self) -> None:
+         self.pay_button.click()

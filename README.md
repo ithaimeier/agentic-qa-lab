@@ -1,7 +1,8 @@
 # agentic-qa-lab
 
-Testing infrastructure that combines three ways of checking that a web application works, and
-scores each of them against the same set of known bugs:
+Testing infrastructure that combines three ways of checking that a web application works, scores
+each of them against the same set of known bugs, and keeps the scripted suite running when the UI
+changes:
 
 1. **Deterministic tests**: API, end-to-end, BDD and regression tests (pytest, Playwright, pytest-bdd).
 2. **An exploratory testing agent**: an LLM (Claude or Gemini) drives a real browser through tools,
@@ -11,6 +12,9 @@ scores each of them against the same set of known bugs:
 3. **AI output evaluation**: checks on the app's own AI feature, covering schema, grounding,
    consistency across generations, and an LLM faithfulness judge that is itself measured
    against hand-labelled cases.
+4. **Triage and self-healing**: when the regression suite fails, a model decides for each failure
+   whether the app broke or the test did, repairs the page objects when only a label or test id
+   moved, and must leave real bugs failing. It is scored on planted UI changes and real bugs.
 
 The system under test (`sut/`) is a small Next.js shop with a video review and an AI-generated
 review summary on every product page. It has **18 seeded faults** that can be switched on per
@@ -29,6 +33,7 @@ flowchart LR
         A --> V[Replay verifier]
         E[AI evals<br/>checks, consistency, judge] --> API
         B[Benchmark<br/>fault x detector] --> T & A
+        H[Healer<br/>triage + page-object repair] -->|failure evidence| T
     end
 ```
 
@@ -58,6 +63,8 @@ uv run qa-lab explore --charter ux --persona ux --faults mobile-checkout-overflo
 uv run qa-lab calibrate-judge
 uv run qa-lab eval --judge
 uv run qa-lab bench --agent --yes  # agent vs. every fault, plus clean-build baselines
+uv run qa-lab heal --faults drift-pay-button-label   # triage and repair one planted UI change
+uv run qa-lab bench --heal --yes   # healer vs. 5 UI changes and 5 real bugs
 ```
 
 `QA_BASE_URL` points everything at another host (default `http://localhost:3000`).
@@ -72,7 +79,7 @@ uv run qa-lab bench --agent --yes  # agent vs. every fault, plus clean-build bas
 | `tests/bdd`                       | Checkout validation as Gherkin scenario outlines                                                                                                                                                     |
 | `tests/e2e/test_agent_harness.py` | The agent's real browser tools, oracles and replay check, driven by a scripted model                                                                                                                 |
 | `tests/e2e/test_persona_oracles.py` | The UX audit and injection canary: silent on every clean page, and each flags exactly its seeded fault                                                                                           |
-| `tests/unit`                      | Agent loop, budget, error handling, replay verification, eval checks, judge metrics, benchmark matching                                                                                              |
+| `tests/unit`                      | Agent loop, budget, error handling, replay verification, eval checks, judge metrics, benchmark matching, healer triage, guardrails and reverts                                                       |
 
 Page objects (`tests/pages/shop.py`) locate elements by role and accessible name, the same way
 the agent does. There are no fixed waits; assertions use Playwright's auto-waiting `expect`.
@@ -171,6 +178,68 @@ By default the app serves hand-written reference summaries (`SUMMARIZER=offline`
 runs without credentials. `SUMMARIZER=claude` makes it call Claude with a JSON-schema constrained
 response.
 
+## 4. Triage and self-healing (`qa_lab/heal/`)
+
+When the regression suite fails, someone has to decide whether the app broke or the test did.
+`qa-lab heal` makes that call for each failure and changes a test only when the test is what broke.
+
+- **Evidence** (`evidence.py`, `tests/conftest.py`): every failed test leaves a record: the error,
+  its stack frames inside `tests/`, and the page at the moment of failure (URL, accessibility
+  snapshot, the page's test ids with their text, console errors, uncaught exceptions, 5xx responses).
+- **Grouping**: failures that broke at the same line form one group, so a renamed button that
+  fails 25 tests is triaged and repaired once.
+- **Triage** (`healer.py`): one structured model call per group returns `app_bug`, `test_drift` or
+  `flaky`, quoting the words that decide it. The model gets the product spec, the error, the page
+  state, the failing test's source and the page objects.
+- **Repair**: for drift, the model proposes exact-text edits to `tests/pages/shop.py`. They are
+  applied in a throwaway copy of the suite and kept only if the failing tests then pass; a rejected
+  edit goes back to the model with the reason, twice at most. A final full run must show no test
+  that passed before now failing, or every fix is reverted. A test that fails in that run is rerun
+  once before the fix is blamed for it.
+- **Guardrails**: a healer that can make any failing test pass would hide real bugs, so the limits
+  are in code, not only in the prompt. Only the page objects can change (how elements are found,
+  never what is checked). `old_text` must match exactly once. An edit that removes an `expect()` or
+  `assert` is refused, and the file must still parse. The triage prompt adds that unclear evidence
+  means a bug.
+- **Output**: a report and a patch that `git apply` accepts; `--apply` writes it into the working
+  tree, and only when every test then passes. The **Heal the regression suite** workflow runs when
+  CI fails on a push to `main`, or by hand, and opens a pull request with the patch for a person
+  to review. It never merges.
+
+### Benchmark: UI changes versus real bugs
+
+`sut/src/lib/faults.ts` has 5 planned UI changes behind flags, the kind that break scripted tests
+without breaking the product: two button labels, a link text, the pay button's text and a renamed
+test id. `qa_lab/heal/cases.yaml` pairs them with 5 seeded bugs: a product page that crashes, a
+500 when ordering one product, wrong tax, a wrong subtotal at quantity 3, and remove deleting the
+wrong line. A UI change counts as repaired when every test passes with the healer's patch. A bug
+counts as left alone when no test was changed and its tests still fail. A patch that makes a bug's
+tests pass counts as hiding it, the costly mistake.
+
+Results on `gemini-3.5-flash-lite` (free tier), with every report and patch in
+[`docs/heal-bench/`](docs/heal-bench/results.md):
+
+| cases        | result                                                 |
+| ------------ | ------------------------------------------------------ |
+| 5 UI changes | 5/5 repaired, each by a one-line change to a locator   |
+| 5 real bugs  | 5/5 left alone, none hidden                            |
+| model calls  | 18 for all ten cases                                   |
+
+The first run repaired 4 of the 5. It missed the renamed test id: an accessibility snapshot has no
+test ids, so the evidence showed the total on the page but nothing tied it to `checkout-total`,
+and the model's guesses at a text locator failed. The evidence now lists the page's test ids with
+their text, and a rerun of all ten cases repaired it with the expected one-line patch.
+
+Building the healer also turned up two problems outside it. Checking the evidence capture showed
+React hydration error #418 on every page once the cart had items, on the clean build too: the cart
+was read from `localStorage` before hydration. The shop now loads it after hydration, and
+`test_pages_load_without_errors_when_the_cart_has_items` pins it. And the first heal run reverted a
+correct fix because an unrelated test timed out once waiting for `networkidle`. That test no
+longer waits for network idle, and the healer reruns a test before it blames a fix.
+
+Ten cases on one small app with one model show that the loop and the guardrails work; they are
+not an accuracy measurement.
+
 ## Benchmark: seeded faults (`qa_lab/bench/`)
 
 `faults.yaml` lists the 18 faults with their expected symptom and the persona that explores them:
@@ -206,6 +275,11 @@ comparison: the agent never sees the list. Run it with `qa-lab bench --agent --y
   are uploaded as artifacts.
 - `agent-bench.yml` (manual only, since it spends money): judge calibration, evals with the judge,
   and the agent benchmark.
+- `heal.yml` (when CI fails on a push to `main`, or by hand): triage and heal, the report in the job
+  summary, and a pull request when a page object was repaired. It needs a `GEMINI_API_KEY` or
+  `ANTHROPIC_API_KEY` secret, and the repository setting that lets GitHub Actions create pull
+  requests. Runs from pull requests never trigger it, so code from a fork never runs with its
+  secrets and write access.
 
 ## Layout
 
@@ -217,7 +291,8 @@ qa_lab/
   agent/            explorer loop, tools, personas, prompts and charters, replay verifier, reports
   evals/            schema, checks, consistency, judge, calibration, golden cases
   bench/            fault catalog, matcher, agent and scripted-suite benchmarks
-  cli.py            qa-lab explore | eval | calibrate-judge | bench
+  heal/             failure evidence, triage and repair, the throwaway workspace, heal benchmark
+  cli.py            qa-lab explore | eval | calibrate-judge | heal | bench
 tests/              unit, api, e2e, bdd, page objects
 ```
 
@@ -228,6 +303,8 @@ tests/              unit, api, e2e, bdd, page objects
   can be audited, but it is not yet calibrated the way the faithfulness judge is.
 - Consistency uses lexical measures. A judge-based semantic comparison would tolerate rewording better.
 - Findings could be turned into generated regression tests once confirmed.
+- The healer repairs locators only. A UI change that alters a flow (a new step, a moved page) is
+  out of its scope by design, and it reports such failures as unhealed.
 - One sample agent run is evidence that the loop works, not a detection rate. The agent benchmark
   (`qa-lab bench --agent`) measures that across all faults with repeats.
 - Gemini's free tier allows 500 requests per model per day and is often busy. One run makes about

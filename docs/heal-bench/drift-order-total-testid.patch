@@ -1,0 +1,11 @@
+--- a/tests/pages/shop.py
++++ b/tests/pages/shop.py
+@@ -103,7 +103,7 @@
+         self.pay_button.click()
+ 
+     def total(self) -> float:
+-        return money(self.page.get_by_test_id("order-total").inner_text())
++        return money(self.page.get_by_test_id("checkout-total").inner_text())
+ 
+     def tax(self) -> float:
+         return money(self.page.get_by_test_id("order-tax").inner_text())

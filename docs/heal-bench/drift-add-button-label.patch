@@ -1,0 +1,11 @@
+--- a/tests/pages/shop.py
++++ b/tests/pages/shop.py
+@@ -39,7 +39,7 @@
+ 
+     def add_to_cart(self, product: str, times: int = 1) -> None:
+         for _ in range(times):
+-            self.page.get_by_role("button", name=f"Add {product} to cart").click()
++            self.page.get_by_role("button", name=f"Add to cart: {product}").click()
+ 
+     @property
+     def cart_badge(self) -> Locator:
