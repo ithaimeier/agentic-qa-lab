@@ -1,0 +1,97 @@
+name: Heal the regression suite
+
+# Triages the regression suite's failures. For test drift only (a label or test id moved), it
+# proposes a page-object fix as a pull request for a person to review; real bugs are reported in
+# the job summary and no test is changed. It never merges anything.
+#
+# It runs when CI fails on a push to main, and by hand. With `faults` set, a manual run switches
+# on planted UI changes or bugs to show the healer at work. Those exist only behind a flag, so
+# such runs never open a pull request: the report is the result.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model for triage and fixes (gemini-* needs GEMINI_API_KEY, claude-* needs ANTHROPIC_API_KEY)
+        required: false
+        default: gemini-3.5-flash-lite
+      faults:
+        description: Planted UI changes or bugs to switch on, e.g. drift-pay-button-label (empty = the build as it is)
+        required: false
+        default: ""
+
+jobs:
+  heal:
+    # Only failed pushes to this repository: a run started by a pull request from a fork must not
+    # get the secrets and write access this job has.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'failure' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04 # Playwright has no Chromium build for ubuntu-latest (26.04) yet
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      QA_BASE_URL: http://localhost:3000
+      QA_HEAL_MODEL: ${{ inputs.model || 'gemini-3.5-flash-lite' }}
+      FAULTS: ${{ inputs.faults }}
+      BASE_BRANCH: ${{ github.event.workflow_run.head_branch || github.ref_name }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    defaults:
+      run:
+        shell: bash # with pipefail, so `qa-lab heal | tee` keeps the healer's exit code
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: sut/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Build and start the app under test
+        working-directory: sut
+        run: |
+          npm ci
+          npm run build
+          npx next start -p 3000 > ../sut.log 2>&1 &
+          timeout 60 bash -c 'until curl -sf http://localhost:3000/api/products > /dev/null; do sleep 1; done'
+      - run: uv sync --locked
+      - run: uv run playwright install --with-deps chromium
+      - name: Triage and heal
+        id: heal
+        continue-on-error: true # exit 1 means tests still fail: a bug to report, not a broken job
+        run: uv run qa-lab heal --apply ${FAULTS:+--faults "$FAULTS"} | tee heal-report.md
+      - name: Report
+        if: always()
+        run: cat heal-report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Open a pull request with the fix
+        if: env.FAULTS == '' && steps.heal.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet; then echo "No test needed changing."; exit 0; fi
+          branch="heal/run-${{ github.run_id }}"
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "fix(tests): follow a UI change in the page objects"
+          git push origin "$branch"
+          gh pr create --base "$BASE_BRANCH" --title "Heal: page objects follow a UI change" --body-file heal-report.md
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: heal
+          path: |
+            runs/
+            sut.log
+          retention-days: 14
