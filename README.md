@@ -15,6 +15,8 @@ changes:
 4. **Triage and self-healing**: when the regression suite fails, a model decides for each failure
    whether the app broke or the test did, repairs the page objects when only a label or test id
    moved, and must leave real bugs failing. It is scored on planted UI changes and real bugs.
+5. **Findings become regression tests**: each confirmed agent finding is turned into a pytest test
+   that is kept only after it is shown to pass without the bug and fail on a check with it.
 
 The system under test (`sut/`) is a small Next.js shop with a video review and an AI-generated
 review summary on every product page. It has **18 seeded faults** that can be switched on per
@@ -34,6 +36,8 @@ flowchart LR
         E[AI evals<br/>checks, consistency, judge] --> API
         B[Benchmark<br/>fault x detector] --> T & A
         H[Healer<br/>triage + page-object repair] -->|failure evidence| T
+        G[Test generator<br/>validated against the bug] -->|tests/regression| T
+        A -->|confirmed findings| G
     end
 ```
 
@@ -65,6 +69,7 @@ uv run qa-lab eval --judge
 uv run qa-lab bench --agent --yes  # agent vs. every fault, plus clean-build baselines
 uv run qa-lab heal --faults drift-pay-button-label   # triage and repair one planted UI change
 uv run qa-lab bench --heal --yes   # healer vs. 5 UI changes and 5 real bugs
+uv run qa-lab gen-test runs/<explore-run>   # confirmed findings -> validated regression tests
 ```
 
 `QA_BASE_URL` points everything at another host (default `http://localhost:3000`).
@@ -77,6 +82,7 @@ uv run qa-lab bench --heal --yes   # healer vs. 5 UI changes and 5 real bugs
 | `tests/api`                       | Every route: catalog, 404s, order validation (12 invalid cases), malformed bodies, server-side totals, and the AI summary contract and consistency                                                   |
 | `tests/e2e`                       | Cart arithmetic across quantities, badge, remove and decrement edge cases, persistence, purchase flow with cart, checkout and charged totals compared, product pages free of console and page errors |
 | `tests/bdd`                       | Checkout validation as Gherkin scenario outlines                                                                                                                                                     |
+| `tests/regression`                | Tests generated from confirmed agent findings by `qa-lab gen-test` (section 5), each with a header naming its finding                                                                               |
 | `tests/e2e/test_agent_harness.py` | The agent's real browser tools, oracles and replay check, driven by a scripted model                                                                                                                 |
 | `tests/e2e/test_persona_oracles.py` | The UX audit and injection canary: silent on every clean page, and each flags exactly its seeded fault                                                                                           |
 | `tests/unit`                      | Agent loop, budget, error handling, replay verification, eval checks, judge metrics, benchmark matching, healer triage, guardrails and reverts                                                       |
@@ -249,6 +255,76 @@ longer waits for network idle, and the healer reruns a test before it blames a f
 Ten cases on one small app with one model show that the loop and the guardrails work; they are
 not an accuracy measurement.
 
+## 5. Findings become regression tests (`qa_lab/testgen/`)
+
+An exploratory finding is found once. `qa-lab gen-test <run>` turns each confirmed finding of an
+agent run into a test the suite runs on every change.
+
+- **Input**: the finding (steps, expected, actual, the replay check), the agent's actions up to the
+  report, the product spec, the page objects, and the page those actions end on, replayed in a
+  fresh browser on the build without the bug (accessibility tree and test ids), so the model
+  locates what is really there.
+- **Output**: a pytest file, asked for as plain text for the reason in section 4, run through the
+  repo's ruff fixes and formatting, then checked by running it:
+  1. it passes on the build without the bug (a test that fails here asserts something wrong,
+     often the buggy value it was shown);
+  2. it fails with the bug on, and on a check: an `expect()` or `assert`, not a timeout;
+  3. it passes again without the bug, so it is not flaky.
+
+  A failed step goes back to the model with the test output and the page as the failed test left
+  it, three attempts at most. Only a test that passes all of it is written to `tests/regression/`.
+- **Suspect findings**: when every candidate that was right without the bug also passed with it,
+  the report flags the finding. Either the finding is wrong or the tests missed the bug, and a
+  person has to look.
+- A finding made on a build with no bug switch is skipped: there is no build without the bug to
+  check a test against. With a real app that half of the check waits for the fix, so such a test
+  belongs in the suite as `xfail(strict=True)` until then.
+
+### Results: closing the scripted suite's gaps
+
+The scripted suite missed 5 of the 18 seeded faults: 3 security and 2 UX. One agent run per fault
+on `gemini-3.5-flash-lite` found and confirmed 4 of them; it missed the reflected XSS. `gen-test`
+turned each confirmed finding into a kept test, plus the sample run's cart finding (reports in
+[`docs/gen-test/`](docs/gen-test/), the agent runs in [`docs/agent-runs/`](docs/agent-runs/)):
+
+| finding                                         | result                                            | attempts |
+| ----------------------------------------------- | ------------------------------------------------- | -------- |
+| server trusts client-sent prices                | kept: prices come from the catalog                | 1        |
+| negative quantities accepted                    | kept: the order is rejected with 400              | 1        |
+| checkout overflows on a phone                   | kept: the UI audit at 390px finds no overflow     | 1        |
+| low-contrast order total                        | kept: the UI audit on the cart finds no problem   | 2        |
+| cart line total wrong at quantity 3 (sample run)| kept: line total, subtotal, tax and total         | 1        |
+| XSS on the confirmation page                    | flagged: no candidate ever failed with the "bug"  | 3        |
+
+With the five kept tests in the suite, the fault matrix (`qa-lab bench --suite`) went from
+**13/18 to 17/18**, and the clean build still passes. The one left is the XSS the agent did not find.
+
+The XSS row is a false positive that the agent's replay verifier confirmed. The run had the price
+fault on, not the XSS one. No injection signal fired, and the page showed the payload as text
+(React escaped it), but the verifier read `Thank you, <img src=x ...>!` as markup that ran. No
+test can fail on a bug that is not there, so every candidate passed with the "bug" on. Running a
+test settled what a model's reading of the page got wrong.
+
+Three things the runs taught:
+
+- **Show the page.** Without it, the model invented test ids and labels for elements that exist
+  under other names, and none of the three attempts got past the clean build. With the page
+  replayed and the page at the failure fed back, most tests pass at the first attempt.
+- **One behaviour per test.** The first prompt listed the UI audit and the injection canary among
+  the tools, and the model added them to tests that did not need them: a cart-total test that would
+  also fail on an unrelated contrast bug, and blame the wrong cause. Validation cannot catch an
+  extra check that passes on the clean build, so the prompt now limits each tool to its kind of
+  finding.
+- **A miss can be the suite's.** One round flagged the real overflow bug: two candidates measured
+  the page right after `CartPage.checkout()`, before the client-side navigation had rendered
+  checkout, so they audited the cart. `checkout()` now waits for the checkout heading, and the next
+  attempt was kept at once ([before](docs/gen-test/mobile-checkout-overflow-before-page-object-fix.md)).
+  This is why the flag says a person has to look, not that the finding is wrong.
+
+Validation proves a test catches its bug; it does not make the test pretty. The cart test still
+hard-codes prices instead of using the `prices` fixture, and the price test asks for fixtures it
+does not use. In a real team these tests arrive as a pull request for review, not straight on `main`.
+
 ## Benchmark: seeded faults (`qa_lab/bench/`)
 
 `faults.yaml` lists the 18 faults with their expected symptom and the persona that explores them:
@@ -261,15 +337,16 @@ fault was seeded.
 
 Current results for the scripted suite (`qa-lab bench --suite`):
 
-| faults                             | scripted suite                                   |
-| ---------------------------------- | ------------------------------------------------ |
-| 12 functional and AI-output faults | caught 12/12                                     |
-| 3 security faults                  | caught 0/3                                       |
-| 3 UX faults                        | caught 1/3 (unlabelled cart buttons)             |
-| clean build                        | passes                                           |
+| faults                             | hand-written tests                   | with the generated tests (section 5)   |
+| ---------------------------------- | ------------------------------------ | -------------------------------------- |
+| 12 functional and AI-output faults | caught 12/12                         | caught 12/12                           |
+| 3 security faults                  | caught 0/3                           | caught 2/3 (all but the reflected XSS) |
+| 3 UX faults                        | caught 1/3 (unlabelled cart buttons) | caught 3/3                             |
+| clean build                        | passes                               | passes                                 |
 
-The suite was written with the first 12 faults in hand, so 12/12 is an upper bound, not a measure
-of how well scripted tests generalise. The 6 persona faults were added after it, and it misses 5:
+The hand-written suite was written with the first 12 faults in hand, so 12/12 is an upper bound,
+not a measure of how well scripted tests generalise. The 6 persona faults were added after it, and
+it misses 5:
 nothing in it tampers with requests, injects markup or looks at a phone layout. The one it catches,
 it catches by accident of design: page objects find buttons by accessible name, so unlabelled
 buttons break them. The agent benchmark is the more interesting
@@ -301,8 +378,9 @@ qa_lab/
   evals/            schema, checks, consistency, judge, calibration, golden cases
   bench/            fault catalog, matcher, agent and scripted-suite benchmarks
   heal/             failure evidence, triage and repair, the throwaway workspace, heal benchmark
-  cli.py            qa-lab explore | eval | calibrate-judge | heal | bench
-tests/              unit, api, e2e, bdd, page objects
+  testgen/          findings to regression tests, validated against the bug
+  cli.py            qa-lab explore | eval | calibrate-judge | heal | gen-test | bench
+tests/              unit, api, e2e, bdd, generated regression tests, page objects
 ```
 
 ## Limitations and next steps
@@ -311,7 +389,8 @@ tests/              unit, api, e2e, bdd, page objects
 - The bug-matching step of the benchmark is itself an LLM call. Every match keeps its reason so it
   can be audited, but it is not yet calibrated the way the faithfulness judge is.
 - Consistency uses lexical measures. A judge-based semantic comparison would tolerate rewording better.
-- Findings could be turned into generated regression tests once confirmed.
+- The generated tests come from one agent run per fault. The agent benchmark with repeats will say
+  how often a fault is found, and so how often it ends up with a test.
 - The healer repairs locators only. A UI change that alters a flow (a new step, a moved page) is
   out of its scope by design, and it reports such failures as unhealed.
 - One sample agent run is evidence that the loop works, not a detection rate. The agent benchmark
