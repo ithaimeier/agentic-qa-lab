@@ -21,6 +21,7 @@ from qa_lab.heal.evidence import ACTION_TIMEOUT_ENV, FAILURE_DIR_ENV, Failure, l
 # The regression suite the healer looks after. Harness tests (the agent's own browser) and
 # persona oracle tests drive the app directly and are not page-object based.
 REGRESSION_PATHS = (
+    "tests/regression",
     "tests/api",
     "tests/e2e/test_cart.py",
     "tests/e2e/test_checkout.py",
@@ -95,13 +96,14 @@ class Workspace:
         after = self.read(PAGE_OBJECTS).splitlines(keepends=True)
         return "".join(difflib.unified_diff(before, after, f"a/{PAGE_OBJECTS}", f"b/{PAGE_OBJECTS}"))
 
-    def run(self, nodeids: list[str] | None = None) -> SuiteResult:
+    def run(self, nodeids: list[str] | None = None, faults: str | None = None) -> SuiteResult:
+        """Runs the given tests (default: the regression suite) on its build, or with `faults` on."""
         self._runs += 1
         failure_dir = self.root / "failures" / f"run-{self._runs}"
         env = {
             **os.environ,
             "QA_BASE_URL": self.base_url,
-            "QA_FAULTS": self.faults,
+            "QA_FAULTS": self.faults if faults is None else faults,
             FAILURE_DIR_ENV: str(failure_dir),
             ACTION_TIMEOUT_ENV: str(ACTION_TIMEOUT_MS),
         }

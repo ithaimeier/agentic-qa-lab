@@ -71,6 +71,26 @@ def cmd_heal(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if not report.finally_failed else 1
 
 
+def cmd_gen_test(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.testgen.generator import PAGE_OBJECTS
+    from qa_lab.testgen.run import generate_for_run, render, write_report
+
+    repo, run = Path.cwd(), Path(args.run)
+    if not (repo / PAGE_OBJECTS).exists():
+        print(f"Run qa-lab gen-test from the project root: {PAGE_OBJECTS} not found.")
+        return 2
+    if not (run / "report.json").exists():
+        print(f"{run} has no report.json: give the folder of an explore run.")
+        return 2
+    model = make_model(settings.testgen_model)
+    results, skipped = generate_for_run(model, repo, run, settings.base_url, args.finding)
+    out = run_dir(settings, "gen-test")
+    write_report(out, run, model.model, results, skipped)
+    print(render(run, model.model, results, skipped))
+    print(f"Report: {out}")
+    return 0 if results and all(result.accepted for result in results) else 1
+
+
 def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
     from qa_lab.bench.agent_bench import run_agent_bench
     from qa_lab.bench.deterministic import run_fault_matrix
@@ -153,6 +173,16 @@ def build_parser() -> argparse.ArgumentParser:
     heal.add_argument("--faults", help="Seeded faults or planned UI changes to switch on")
     heal.add_argument("--apply", action="store_true", help="Write a validated fix to the page objects")
     heal.set_defaults(func=cmd_heal)
+
+    gen_test = sub.add_parser(
+        "gen-test",
+        help="Turn an explore run's confirmed findings into regression tests, checked against the bug",
+    )
+    gen_test.add_argument("run", help="Folder of an explore run (holds report.json)")
+    gen_test.add_argument(
+        "--finding", action="append", help="Finding id, e.g. F1 (repeatable; default: all confirmed)"
+    )
+    gen_test.set_defaults(func=cmd_gen_test)
 
     bench = sub.add_parser("bench", help="Score detectors against the seeded-fault catalog")
     bench.add_argument("--suite", action="store_true", help="Run the scripted test suite once per fault")

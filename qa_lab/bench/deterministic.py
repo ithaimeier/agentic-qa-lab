@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 from qa_lab.bench.catalog import Fault
 
-SUITE_PATHS = ["tests/api", "tests/e2e", "tests/bdd"]
+SUITE_PATHS = ["tests/api", "tests/e2e", "tests/bdd", "tests/regression"]
 
 
 @dataclass(frozen=True)

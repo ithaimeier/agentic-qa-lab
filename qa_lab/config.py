@@ -28,6 +28,11 @@ class Settings:
             os.environ.get("QA_HEAL_MODEL") or os.environ.get("QA_AGENT_MODEL", "claude-opus-5-5")
         )
     )
+    testgen_model: str = field(
+        default_factory=lambda: (
+            os.environ.get("QA_TESTGEN_MODEL") or os.environ.get("QA_AGENT_MODEL", "claude-opus-5-5")
+        )
+    )
     agent_effort: str = field(default_factory=lambda: os.environ.get("QA_AGENT_EFFORT", "medium"))
     max_steps: int = field(default_factory=lambda: int(os.environ.get("QA_MAX_STEPS", "40")))
     runs_dir: Path = field(default_factory=lambda: Path(os.environ.get("QA_RUNS_DIR", "runs")))

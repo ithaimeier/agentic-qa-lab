@@ -58,6 +58,13 @@ def sut(base_url: str) -> str:
     return base_url
 
 
+@pytest.fixture(scope="session")
+def prices(sut: str) -> dict[str, float]:
+    """Product name -> price, from the API so tests follow catalog changes."""
+    products: list[dict[str, Any]] = httpx.get(f"{sut}/api/products").json()["products"]
+    return {product["name"]: product["price"] for product in products}
+
+
 @pytest.fixture
 def api(sut: str) -> Iterator[httpx.Client]:
     cookies = {FAULT_COOKIE: FAULTS} if FAULTS else None
