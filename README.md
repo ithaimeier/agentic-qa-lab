@@ -191,9 +191,10 @@ When the regression suite fails, someone has to decide whether the app broke or 
 - **Triage** (`healer.py`): one structured model call per group returns `app_bug`, `test_drift` or
   `flaky`, quoting the words that decide it. The model gets the product spec, the error, the page
   state, the failing test's source and the page objects.
-- **Repair**: for drift, the model proposes exact-text edits to `tests/pages/shop.py`. They are
-  applied in a throwaway copy of the suite and kept only if the failing tests then pass; a rejected
-  edit goes back to the model with the reason, twice at most. A final full run must show no test
+- **Repair**: for drift, the model answers with search/replace blocks for `tests/pages/shop.py`,
+  in plain text rather than JSON (see below). They are applied in a throwaway copy of the suite and
+  kept only if the failing tests then pass. A rejected edit goes back to the model with the reason,
+  and with the closest real text from the file when its search text did not match; twice at most. A final full run must show no test
   that passed before now failing, or every fix is reverted. A test that fails in that run is rerun
   once before the fix is blamed for it.
 - **Guardrails**: a healer that can make any failing test pass would hide real bugs, so the limits
@@ -221,14 +222,22 @@ Results on `gemini-3.5-flash-lite` (free tier), with every report and patch in
 
 | cases        | result                                                 |
 | ------------ | ------------------------------------------------------ |
-| 5 UI changes | 5/5 repaired, each by a one-line change to a locator   |
-| 5 real bugs  | 5/5 left alone, none hidden                            |
-| model calls  | 18 for all ten cases                                   |
+| 5 UI changes | 5/5 repaired at the first attempt, each by a one-line change to a locator |
+| 5 real bugs  | 5/5 left alone, none hidden                                               |
+| model calls  | 17 for all ten cases                                                      |
 
 The first run repaired 4 of the 5. It missed the renamed test id: an accessibility snapshot has no
 test ids, so the evidence showed the total on the page but nothing tied it to `checkout-total`,
 and the model's guesses at a text locator failed. The evidence now lists the page's test ids with
 their text, and a rerun of all ten cases repaired it with the expected one-line patch.
+
+The first run in GitHub Actions then failed on the pay button, whose locator is the regex
+`r"^Pay \$"`. The edits were JSON then, and in 4 of 5 tries Gemini's raw JSON lost the `$` after the
+backslash, in the text to find and in its replacement alike; quoting the exact line back to it did
+not help. Asked for the same edit as plain-text search/replace blocks, it copied the line exactly 5
+times out of 5, and that case went from 1 repair in 5 tries (within two attempts) to 5 in 5 at the
+first attempt. Code in model answers is now plain text. Triage stays structured JSON, since its
+answers are short prose.
 
 Building the healer also turned up two problems outside it. Checking the evidence capture showed
 React hydration error #418 on every page once the cart had items, on the clean build too: the cart

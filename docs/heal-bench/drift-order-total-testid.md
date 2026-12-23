@@ -8,7 +8,7 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 3 failing tests in 1 group.
 
 ## `TimeoutError at tests/pages/shop.py:106`
 
-**test_drift**: The test looks for get_by_test_id("order-total"), but the page uses the test id "checkout-total" for the equivalent total element, with no page errors or app bugs present.
+**test_drift**: The page displays the correct total and amounts, but the test looks for test id 'order-total' instead of the existing test id 'checkout-total'.
 
 > checkout-total
 
@@ -16,7 +16,7 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 3 failing tests in 1 group.
 - tests/e2e/test_checkout.py::test_purchase_charges_the_cart_total_and_empties_the_cart[chromium-single]
 - tests/e2e/test_checkout.py::test_purchase_charges_the_cart_total_and_empties_the_cart[chromium-with-backpack]
 
-Note: Updated the order total locator in CheckoutPage from test id order-total to checkout-total to match the UI change.
+Note: The test ID for the order total on the checkout page was changed from "order-total" to "checkout-total", so the `total` method in `CheckoutPage` was updated to locate the element using the new test ID.
 
 ## Result
 

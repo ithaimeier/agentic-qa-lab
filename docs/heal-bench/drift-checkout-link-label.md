@@ -8,9 +8,9 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 13 failing tests in 1 group.
 
 ## `TimeoutError at tests/pages/shop.py:76`
 
-**test_drift**: The test tries to click a link named 'Proceed to Checkout', but the page state and accessibility snapshot show that the equivalent link is named 'Go to checkout'.
+**test_drift**: The test looks for a link named "Proceed to Checkout", but the page correctly renders an equivalent element under the name "Go to checkout" with no page errors.
 
-> Go to checkout
+> link "Go to checkout"
 
 - tests/bdd/test_checkout_validation.py::test_an_invalid_field_is_rejected_with_a_message[Address-12-Address is required]
 - tests/bdd/test_checkout_validation.py::test_an_invalid_field_is_rejected_with_a_message[CVC-12-Invalid CVC]
@@ -20,7 +20,7 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 13 failing tests in 1 group.
 - tests/bdd/test_checkout_validation.py::test_an_invalid_field_is_rejected_with_a_message[Expiry Date-1229-Invalid expiry (MM/YY)]
 - and 7 more
 
-Note: The checkout link text changed from 'Proceed to Checkout' to 'Go to checkout'.
+Note: The checkout link's accessible name changed from "Proceed to Checkout" to "Go to checkout", so the locator in `CartPage.checkout` was updated to match the new name.
 
 ## Result
 

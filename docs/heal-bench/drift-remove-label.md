@@ -8,13 +8,13 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 1 failing test in 1 group.
 
 ## `TimeoutError at tests/pages/shop.py:70`
 
-**test_drift**: The app still does what the spec says, but the remove button was renamed from 'Remove Smart Watch' to 'Delete Smart Watch'.
+**test_drift**: The remove button is now labelled 'Delete Smart Watch' instead of 'Remove Smart Watch', while the page has no errors and functions correctly otherwise.
 
-> button "Delete Smart Watch"
+> button "Delete Smart Watch": Delete
 
 - tests/e2e/test_cart.py::test_remove_removes_exactly_that_line[chromium]
 
-Note: The remove button name was changed from 'Remove {product}' to 'Delete {product}', so we updated the remove method in the CartPage page object to locate it by role with the new name.
+Note: The remove button for items in the cart is now labelled 'Delete [Product]' instead of 'Remove [Product]', so the `remove` method in `CartPage` was updated to look for the "Delete" action role name.
 
 ## Result
 

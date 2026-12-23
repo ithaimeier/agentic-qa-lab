@@ -8,7 +8,7 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 25 failing tests in 1 group.
 
 ## `TimeoutError at tests/pages/shop.py:42`
 
-**test_drift**: The app changed the accessible name of the add to cart button from 'Add Smart Watch to cart' to 'Add to cart: Smart Watch', while the page functions correctly without errors.
+**test_drift**: The page displays the correct product and an equivalent add-to-cart button under the name 'Add to cart: Smart Watch' instead of 'Add Smart Watch to cart'.
 
 > button "Add to cart: Smart Watch"
 
@@ -20,7 +20,7 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 25 failing tests in 1 group.
 - tests/bdd/test_checkout_validation.py::test_an_invalid_field_is_rejected_with_a_message[Expiry Date-1229-Invalid expiry (MM/YY)]
 - and 19 more
 
-Note: The accessible name of the add to cart button changed from 'Add [Product] to cart' to 'Add to cart: [Product]'.
+Note: The add-to-cart button's accessible name changed from 'Add [product] to cart' to 'Add to cart: [product]', so `add_to_cart` in `HomePage` was updated to locate the button using the new name format.
 
 ## Result
 

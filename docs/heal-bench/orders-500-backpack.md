@@ -9,15 +9,15 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 2 failing tests in 2 groups.
 
 ## `AssertionError at tests/api/test_orders_api.py:35`
 
-**app_bug**: The API returned an unexpected 500 Internal Server Error when placing a valid order, violating the specification that valid requests should not result in 5xx responses.
+**app_bug**: The server returned an unexpected 500 Internal Server Error instead of 201 when posting a valid order, violating the specification that the API should never answer 5xx to a valid request.
 
-> 500 == 201
+> AssertionError: assert 500 == 201
 
 - tests/api/test_orders_api.py::test_valid_order_is_created_with_a_server_side_total
 
 ## `AssertionError at tests/pages/shop.py:120`
 
-**app_bug**: The backend returned a 500 Internal Server Error when placing the order via POST /api/orders, violating the product spec that the API should never answer 5xx to a valid request.
+**app_bug**: The backend returned a 500 Internal Server Error when attempting to place the order via POST /api/orders, violating the API specification that states the server should never answer 5xx to a valid request.
 
 > 500 POST http://localhost:3457/api/orders
 

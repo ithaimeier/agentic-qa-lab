@@ -9,16 +9,16 @@ Model `gemini-3.5-flash-lite`, 2 model calls. 3 failing tests in 2 groups.
 
 ## `AssertionError at tests/e2e/test_cart.py:19`
 
-**app_bug**: The application calculated the line total as $199.98 for 3 items priced at $99.99 instead of the correct product spec amount of $299.97 ($99.99 x 3).
+**app_bug**: The app calculated the item total as 199.98 for a quantity of 3 when the unit price is 99.99 (expected 299.97). This arithmetic error on the cart page violates the product spec.
 
-> 199.98 == 299.97
+> assert 199.98 == 299.97
 
 - tests/e2e/test_cart.py::test_line_total_and_summary_follow_quantity[chromium-3]
 - tests/e2e/test_cart.py::test_line_total_and_summary_follow_quantity[chromium-5]
 
 ## `AssertionError at tests/e2e/test_checkout.py:40`
 
-**app_bug**: The spec states that the amount charged must equal the checkout total. The page charged $186.96 instead of the expected $142.97.
+**app_bug**: The spec states that the amount charged on the confirmation page must equal the checkout total. The page charged $186.96 whereas the cart total was $142.97, indicating a server-side pricing or total mismatch bug during order placement.
 
 > AssertionError: assert 186.96 == 142.97
 
