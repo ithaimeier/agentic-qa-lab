@@ -16,6 +16,7 @@ an expect() or assert is refused, and when the evidence is unclear the verdict i
 
 from __future__ import annotations
 
+import difflib
 import re
 from collections import defaultdict
 from dataclasses import asdict, dataclass, field
@@ -63,10 +64,23 @@ Rules:
   label, text, test id), to match the page as it is now.
 - Never change what a test checks: do not remove, weaken or rewrite expect(...) or assert
   statements, and do not change amounts, messages, URLs or counts.
-- Each edit replaces old_text, which must appear exactly once in the file, with new_text. Copy
-  old_text exactly, including indentation. Prefer the smallest edit that fixes the locator.
 - Keep locating by role and accessible name where the page offers one.
+
+Answer with one or more edits in exactly this form, then one line that starts with "Rationale:"
+and says what changed in the UI and how the edit follows it:
+
+<<<<<<< SEARCH
+the lines to replace, copied exactly from the file, including indentation
+=======
+the lines to put in their place
+>>>>>>> REPLACE
+
+The SEARCH text must appear exactly once in the file. Include only the lines that change.
 """
+
+# One edit in the answer: the text to find, then its replacement (empty to delete it).
+BLOCK = re.compile(r"<<<<<<< SEARCH\n(.*?)\n=======\n(.*?)\n?>>>>>>> REPLACE", re.DOTALL)
+RATIONALE = re.compile(r"^Rationale:\s*(.+)$", re.MULTILINE)
 
 
 def plural(count: int, noun: str) -> str:
@@ -79,14 +93,16 @@ class Triage(BaseModel):
     reason: str = Field(description="One or two sentences: what broke and why this verdict.")
 
 
-class Edit(BaseModel):
-    old_text: str = Field(description=f"Exact text in {PAGE_OBJECTS}; must appear exactly once.")
+@dataclass
+class Edit:
+    old_text: str
     new_text: str
 
 
-class Fix(BaseModel):
+@dataclass
+class Fix:
     edits: list[Edit]
-    rationale: str = Field(description="What changed in the UI and how the edit follows it.")
+    rationale: str
 
 
 class FixRejected(Exception):
@@ -205,6 +221,15 @@ def group_failures(result: SuiteResult) -> list[FailureGroup]:
     return groups
 
 
+def parse_fix(answer: str) -> Fix:
+    """Reads the search/replace blocks from the model's answer, or raises FixRejected."""
+    edits = [Edit(old, new) for old, new in BLOCK.findall(answer)]
+    if not edits:
+        raise FixRejected("the answer has no <<<<<<< SEARCH ... >>>>>>> REPLACE block")
+    rationale = RATIONALE.search(answer)
+    return Fix(edits, rationale.group(1).strip() if rationale else "")
+
+
 def apply_fix(before: str, fix: Fix) -> str:
     """Applies the edits, or raises FixRejected with the reason to tell the model."""
     if not fix.edits:
@@ -212,9 +237,13 @@ def apply_fix(before: str, fix: Fix) -> str:
     after = before
     for edit in fix.edits:
         count = after.count(edit.old_text)
-        if count != 1:
+        if count == 0:
             raise FixRejected(
-                f"old_text {edit.old_text[:120]!r} appears {count} times; it must appear exactly once"
+                f"The SEARCH text {edit.old_text[:300]!r} is not in the file.{_closest(after, edit.old_text)}"
+            )
+        if count > 1:
+            raise FixRejected(
+                f"The SEARCH text {edit.old_text[:300]!r} appears {count} times; add a line around it to make it unique"
             )
         after = after.replace(edit.old_text, edit.new_text)
     if len(CHECKS.findall(after)) < len(CHECKS.findall(before)):
@@ -224,6 +253,28 @@ def apply_fix(before: str, fix: Fix) -> str:
     except SyntaxError as error:
         raise FixRejected(f"the edited file does not parse: {error}") from error
     return after
+
+
+def _closest(text: str, wanted: str) -> str:
+    """The file's lines that best match `wanted`, quoted exactly, so the next attempt can copy them."""
+    lines = text.splitlines()
+    size = max(1, len(wanted.strip("\n").splitlines()))
+    windows = ["\n".join(lines[start : start + size]) for start in range(max(1, len(lines) - size + 1))]
+    scored = [
+        (difflib.SequenceMatcher(None, window, wanted).ratio(), start) for start, window in enumerate(windows)
+    ]
+    ratio, start = max(scored)
+    if ratio < 0.6:
+        return ""
+    window = windows[start]
+    at = next(
+        (i for i, (a, b) in enumerate(zip(window.strip(), wanted.strip(), strict=False)) if a != b), None
+    )
+    where = f" They first differ at {window.strip()[at : at + 12]!r} in the file." if at is not None else ""
+    return (
+        f" The closest text, line {start + 1}, exactly as it is in the file:\n{window}\n{where}"
+        " Copy the SEARCH text from it."
+    )
 
 
 class Healer:
@@ -273,6 +324,12 @@ class Healer:
         self.usage += usage
         return answer
 
+    def _complete(self, system: str, prompt: str) -> str:
+        self.calls += 1
+        answer, usage = self.model.complete(system=system, prompt=prompt)
+        self.usage += usage
+        return answer
+
     def _handle(self, group: FailureGroup) -> GroupOutcome:
         evidence = self._evidence(group)
         try:
@@ -300,7 +357,9 @@ class Healer:
             before = self.target.read(PAGE_OBJECTS)
             feedback = "".join(f"\n# Your previous attempt was rejected\n{problem}\n" for problem in problems)
             try:
-                fix = self._ask(FIX_SYSTEM, f"# Triage\n{triage.reason}\n{evidence}{feedback}", Fix)
+                fix = parse_fix(
+                    self._complete(FIX_SYSTEM, f"# Triage\n{triage.reason}\n{evidence}{feedback}")
+                )
                 after = apply_fix(before, fix)
             except FixRejected as rejected:
                 problems.append(str(rejected))

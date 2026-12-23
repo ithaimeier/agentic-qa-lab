@@ -173,6 +173,14 @@ class GeminiModel:
             raise ModelError(f"{self.model} structured request returned no text")
         return schema.model_validate_json(text), _usage(response)
 
+    def complete(self, *, system: str, prompt: str) -> tuple[str, Usage]:
+        response = self._generate(prompt, types.GenerateContentConfig(system_instruction=system))
+        content = self._candidate(response)
+        text = "".join(part.text for part in content.parts or [] if part.text and not part.thought)
+        if not text:
+            raise ModelError(f"{self.model} returned no text")
+        return text, _usage(response)
+
 
 def make_model(name: str, effort: str = "medium") -> ChatModel:
     """Pick the adapter from the model id, so a model is chosen by name everywhere."""

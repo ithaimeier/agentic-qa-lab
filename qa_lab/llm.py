@@ -70,6 +70,9 @@ class ChatModel(Protocol):
 
     def structured(self, *, system: str, prompt: str, schema: type[T]) -> tuple[T, Usage]: ...
 
+    # Plain text, for answers that hold code: models copy code less exactly inside JSON strings.
+    def complete(self, *, system: str, prompt: str) -> tuple[str, Usage]: ...
+
 
 def _usage(raw: Any) -> Usage:
     return Usage(
@@ -143,8 +146,22 @@ class ClaudeModel:
             raise ModelError("structured request returned no text block")
         return schema.model_validate_json(text), _usage(response.usage)
 
+    def complete(self, *, system: str, prompt: str) -> tuple[str, Usage]:
+        response = self._create(
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+            output_config={"effort": self.effort},
+        )
+        if response.stop_reason in ("refusal", "max_tokens"):
+            raise ModelError(f"no answer: stop_reason={response.stop_reason}")
+        text = "\n".join(block.text for block in response.content if isinstance(block, BetaTextBlock))
+        if not text:
+            raise ModelError("request returned no text")
+        return text, _usage(response.usage)
+
 
 ScriptedReply = Callable[[str, type[BaseModel]], BaseModel]
+ScriptedText = Callable[[str], str]
 
 
 class ScriptedModel:
@@ -156,9 +173,11 @@ class ScriptedModel:
         self,
         turns: Iterable[list[ToolCall] | str] = (),
         structured_reply: ScriptedReply | None = None,
+        text_reply: ScriptedText | None = None,
     ) -> None:
         self._turns = list(turns)
         self._structured_reply = structured_reply
+        self._text_reply = text_reply
         self.requests: list[list[dict[str, Any]]] = []
         self.prompts: list[str] = []
         self.system = ""
@@ -185,3 +204,9 @@ class ScriptedModel:
         if not isinstance(result, schema):
             raise ModelError(f"scripted reply is {type(result).__name__}, expected {schema.__name__}")
         return result, Usage(50, 5)
+
+    def complete(self, *, system: str, prompt: str) -> tuple[str, Usage]:
+        if self._text_reply is None:
+            raise ModelError("ScriptedModel has no text reply configured")
+        self.prompts.append(prompt)
+        return self._text_reply(prompt), Usage(50, 5)

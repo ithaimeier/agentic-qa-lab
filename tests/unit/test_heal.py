@@ -15,7 +15,17 @@ from qa_lab.config import Settings
 from qa_lab.heal import bench as heal_bench
 from qa_lab.heal.bench import HealCase, load_cases, run_heal_bench
 from qa_lab.heal.evidence import Failure, Frame, load_failures, record_failure, record_page_state
-from qa_lab.heal.healer import Edit, Fix, FixRejected, Healer, HealReport, Triage, apply_fix, group_failures
+from qa_lab.heal.healer import (
+    Edit,
+    Fix,
+    FixRejected,
+    Healer,
+    HealReport,
+    Triage,
+    apply_fix,
+    group_failures,
+    parse_fix,
+)
 from qa_lab.heal.workspace import PAGE_OBJECTS, SuiteResult
 from qa_lab.llm import QuotaExhausted, ScriptedModel
 
@@ -98,17 +108,21 @@ class FakeTarget:
         return "".join(difflib.unified_diff(before, after, f"a/{PAGE_OBJECTS}", f"b/{PAGE_OBJECTS}"))
 
 
+def _blocks(fix: Fix) -> str:
+    """A fix written the way the model answers: search/replace blocks, then a rationale."""
+    blocks = [f"<<<<<<< SEARCH\n{e.old_text}\n=======\n{e.new_text}\n>>>>>>> REPLACE" for e in fix.edits]
+    return "\n\n".join([*blocks, f"Rationale: {fix.rationale}"])
+
+
 def _model(verdict: str, fixes: list[Fix] | None = None) -> ScriptedModel:
-    queue = list(fixes or [])
+    queue = [_blocks(fix) for fix in fixes or []]
 
-    def reply(prompt: str, schema: type[BaseModel]) -> BaseModel:
-        if schema is Triage:
-            return Triage(
-                verdict=verdict, evidence='button "Place order $49.99"', reason="the button was renamed"
-            )  # type: ignore[arg-type]
-        return queue.pop(0)
+    def triage(prompt: str, schema: type[BaseModel]) -> BaseModel:
+        return Triage(
+            verdict=verdict, evidence='button "Place order $49.99"', reason="the button was renamed"
+        )  # type: ignore[arg-type]
 
-    return ScriptedModel(structured_reply=reply)
+    return ScriptedModel(structured_reply=triage, text_reply=lambda prompt: queue.pop(0))
 
 
 def _heal(model: ScriptedModel, target: FakeTarget) -> HealReport:
@@ -202,12 +216,45 @@ def test_a_flaky_verdict_is_checked_by_rerunning_the_tests() -> None:
 
 
 def test_apply_fix_needs_old_text_to_match_exactly_once() -> None:
-    with pytest.raises(FixRejected, match="appears 0 times"):
+    with pytest.raises(FixRejected, match="is not in the file"):
         apply_fix(PAGES, Fix(edits=[Edit(old_text="nowhere", new_text="x")], rationale=""))
     with pytest.raises(FixRejected, match="appears 2 times"):
         apply_fix(PAGES, Fix(edits=[Edit(old_text="self.page.get_by_role", new_text="x")], rationale=""))
     with pytest.raises(FixRejected, match="does not parse"):
         apply_fix(PAGES, Fix(edits=[Edit(old_text='name="Pay")', new_text='name="Pay"')], rationale=""))
+
+
+def test_fixes_are_read_from_search_replace_blocks_with_escapes_intact() -> None:
+    answer = (
+        "Here is the fix.\n```\n<<<<<<< SEARCH\n"
+        '        return get_by_role("button", name=re.compile(r"^Pay \\$"))\n'
+        "=======\n"
+        '        return get_by_role("button", name=re.compile(r"^Place order · \\$"))\n'
+        ">>>>>>> REPLACE\n<<<<<<< SEARCH\n    old_line()\n=======\n>>>>>>> REPLACE\n```\n"
+        "Rationale: the pay button was renamed.\n"
+    )
+    fix = parse_fix(answer)
+
+    assert fix.edits[0].old_text.endswith('r"^Pay \\$"))')
+    assert fix.edits[0].new_text.endswith('r"^Place order · \\$"))')
+    assert fix.edits[1] == Edit("    old_line()", "")
+    assert fix.rationale == "the pay button was renamed."
+    with pytest.raises(FixRejected, match="no <<<<<<< SEARCH"):
+        parse_fix('{"edits": []}')
+
+
+def test_a_near_miss_is_answered_with_the_exact_text_from_the_file() -> None:
+    # What Gemini sent for r"^Pay \$": the $ after the backslash was lost.
+    pages = PAGES.replace('name="Pay"', 'name=re.compile(r"^Pay \\$")')
+    lost_dollar = '        self.page.get_by_role("button", name=re.compile(r"^Pay \\")).click()'
+    with pytest.raises(FixRejected) as rejected:
+        apply_fix(pages, Fix(edits=[Edit(old_text=lost_dollar, new_text="x")], rationale=""))
+    message = str(rejected.value)
+    assert (
+        'line 9, exactly as it is in the file:\n        self.page.get_by_role("button", name=re.compile(r"^Pay \\$")).click()'
+        in message
+    )
+    assert "They first differ at '$" in message
 
 
 def test_failures_are_grouped_by_where_they_broke() -> None:
