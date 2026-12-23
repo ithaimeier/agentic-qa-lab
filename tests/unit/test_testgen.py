@@ -150,7 +150,22 @@ def test_it_gives_up_after_three_attempts_and_keeps_nothing() -> None:
     result, model, _ = _generate(*[_candidate("ignores-the-bug")] * 3)
 
     assert not result.accepted and result.attempts == 3 and len(result.notes) == 3
+    assert result.suspect  # no candidate ever failed on the build the finding came from
     assert result.code == "" and len(model.prompts) == 3
+
+
+def test_a_finding_is_suspect_when_no_candidate_right_without_the_bug_failed_with_it() -> None:
+    # The third candidate asserted something wrong on the clean build: it says nothing about the bug.
+    result, _, _ = _generate(
+        _candidate("ignores-the-bug"), _candidate("ignores-the-bug"), _candidate("asserts-the-bug")
+    )
+    assert not result.accepted and result.suspect
+
+    # One candidate that was right without the bug failed with it, on an error: something is there.
+    result, _, _ = _generate(
+        _candidate("ignores-the-bug"), _candidate("times-out"), _candidate("ignores-the-bug")
+    )
+    assert not result.accepted and not result.suspect
 
 
 @pytest.mark.parametrize(

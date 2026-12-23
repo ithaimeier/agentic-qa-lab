@@ -88,6 +88,8 @@ def render(run: Path, model: str, results: list[GeneratedTest], skipped: list[st
     ]
     for result in results:
         verdict = "✅ kept" if result.accepted else "❌ rejected"
+        if result.suspect:
+            verdict = "⚠️ no candidate failed with the bug: the finding or the tests missed"
         lines.append(
             f"| {result.finding}: {result.title} | `{result.path}` | {verdict} | {result.attempts} |"
         )

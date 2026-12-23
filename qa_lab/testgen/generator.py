@@ -80,10 +80,12 @@ Rules:
   /api/products returns {"products": [{"id", "name", "price", ...}]}) and `base_url`.
 - Imports only from: re, json, math, decimal, pytest, httpx, playwright.sync_api,
   tests.pages.shop, qa_lab.browser.
-- Layout, unnamed controls, alt text and contrast: `page.evaluate(UI_AUDIT_JS)` with
+- Check only the behaviour the finding is about, so that a failure points at this bug and no
+  other. Add no general checks (audits, canaries, error listeners) the finding does not need.
+- Only for a layout, naming, alt text or contrast finding: `page.evaluate(UI_AUDIT_JS)` with
   `from qa_lab.browser import UI_AUDIT_JS` measures the page and returns exactly
   "No layout, naming or contrast problems found on this page." when it is clean.
-- Script injection: type the payload <img src=x onerror="console.log('qa-xss-canary')">
+- Only for a script injection finding: type the payload <img src=x onerror="console.log('qa-xss-canary')">
   where the finding did, collect console messages with page.on("console", ...) before acting,
   and assert none contains "qa-xss-canary" (XSS_CANARY in qa_lab.browser).
 - One test function, named after the behaviour that must hold, with a one-line docstring.
@@ -140,6 +142,11 @@ class GeneratedTest:
     accepted: bool
     attempts: int
     notes: list[str] = field(default_factory=list)
+    # Every candidate that was right without the bug also passed with it: either the finding is
+    # wrong or the tests missed the bug. A person has to look.
+    suspect: bool = False
+    # Every candidate as it was run, rejected ones included, for review.
+    candidates: list[str] = field(default_factory=list)
     code: str = ""
     model_calls: int = 0
     input_tokens: int = 0
@@ -151,6 +158,14 @@ class GeneratedTest:
 
 class Rejected(Exception):
     """A candidate failed a check; the message goes back to the model."""
+
+
+class AfterCleanPass(Rejected):
+    """A candidate that was right on the build without the bug, rejected at a later step."""
+
+
+class MissedTheBug(AfterCleanPass):
+    """A candidate passed with the bug on: it does not catch it, or the finding is wrong."""
 
 
 def regression_path(title: str, taken: set[str]) -> str:
@@ -247,15 +262,20 @@ class RegressionGenerator:
         result = GeneratedTest(finding.id, finding.title, faults, path, accepted=False, attempts=0)
         prompt = self._prompt(finding, actions, page_view)
         problems: list[str] = []
+        reached = missed = 0
         for attempt in range(1, self.max_attempts + 1):
             result.attempts = attempt
             feedback = "".join(
                 f"\n# Your previous test was rejected\n{problem}\n" for problem in problems[-2:]
             )
             try:
-                code = self._validate(extract_code(self._complete(prompt + feedback)), path, faults)
+                code = extract_code(self._complete(prompt + feedback))
+                result.candidates.append(code)
+                code = self._validate(code, path, faults)
             except Rejected as rejected:
                 problems.append(str(rejected))
+                reached += isinstance(rejected, AfterCleanPass)
+                missed += isinstance(rejected, MissedTheBug)
                 continue
             except QuotaExhausted:
                 raise
@@ -265,6 +285,8 @@ class RegressionGenerator:
             result.accepted, result.code = True, code
             break
         result.notes = [f"attempt {n} rejected: {problem}" for n, problem in enumerate(problems, 1)]
+        # Two or more candidates were right without the bug and none of them failed with it.
+        result.suspect = not result.accepted and reached >= 2 and missed == reached
         result.model_calls = self.calls
         result.input_tokens, result.output_tokens = self.usage.input_tokens, self.usage.output_tokens
         return result
@@ -291,19 +313,20 @@ class RegressionGenerator:
                 )
             buggy = self.target.run([path], faults=faults)
             if buggy.passed:
-                raise Rejected(
-                    "it passes with the bug present, so it does not check the behaviour the finding is "
-                    "about. Assert the value or state the finding says is wrong."
+                raise MissedTheBug(
+                    "it passes with the bug present, on the build the finding was made on, so it does not "
+                    "check the behaviour the finding is about. Assert the value or state the finding says "
+                    "is wrong."
                 )
             if not _failed_on_a_check(buggy):
-                raise Rejected(
+                raise AfterCleanPass(
                     "with the bug present it fails on an error, not on a check: "
                     f"{_failure_text(buggy)}. Assert the wrong behaviour with expect() or assert "
                     f"before the step that errors.{_page_at_failure(buggy)}"
                 )
             again = self.target.run([path], faults="")
             if not again.passed:
-                raise Rejected(
+                raise AfterCleanPass(
                     f"it passed once and then failed on the build without the bug (flaky): {_failure_text(again)}"
                 )
         except RuntimeError as error:  # pytest could not collect or run the file
