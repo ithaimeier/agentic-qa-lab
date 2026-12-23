@@ -12,6 +12,7 @@ export default function CartItem({ item }: { item: CartItemType }) {
   const qty3Fault = useFault("cart-subtotal-qty3");
   // Seeded fault cart-buttons-unlabelled: icon-only buttons with no accessible name.
   const unlabelled = useFault("cart-buttons-unlabelled");
+  const removeReadsDelete = useFault("drift-remove-label");
 
   const decrease = () => {
     if (keepsZero && item.quantity === 1) {
@@ -92,9 +93,9 @@ export default function CartItem({ item }: { item: CartItemType }) {
         onClick={remove}
         className="text-red-600 hover:text-red-800"
         data-testid="remove-item-btn"
-        aria-label={`Remove ${item.name}`}
+        aria-label={`${removeReadsDelete ? "Delete" : "Remove"} ${item.name}`}
       >
-        Remove
+        {removeReadsDelete ? "Delete" : "Remove"}
       </button>
     </div>
   );

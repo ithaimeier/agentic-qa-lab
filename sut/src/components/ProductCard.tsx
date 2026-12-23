@@ -2,10 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useFault } from "@/components/FaultsProvider";
 import { Product, useCartStore } from "@/store/useCartStore";
 
 export default function ProductCard({ product }: { product: Product }) {
   const addItem = useCartStore((state) => state.addItem);
+  const newAddLabel = useFault("drift-add-button-label");
 
   return (
     <article
@@ -56,7 +58,7 @@ export default function ProductCard({ product }: { product: Product }) {
             onClick={() => addItem(product)}
             className="bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700 transition"
             data-testid="add-to-cart-btn"
-            aria-label={`Add ${product.name} to cart`}
+            aria-label={newAddLabel ? `Add to cart: ${product.name}` : `Add ${product.name} to cart`}
           >
             Add to Cart
           </button>

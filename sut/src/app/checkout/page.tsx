@@ -17,6 +17,8 @@ export default function CheckoutPage() {
   const taxRate = useFault('checkout-tax-mismatch') ? CHECKOUT_TAX_RATE_WITH_FAULT : TAX_RATE;
   const skipZipCheck = useFault('zip-validation-skipped');
   const keepCart = useFault('cart-not-cleared');
+  const payLabel = useFault('drift-pay-button-label') ? 'Place order ·' : 'Pay';
+  const totalTestId = useFault('drift-order-total-testid') ? 'checkout-total' : 'order-total';
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -372,7 +374,7 @@ export default function CheckoutPage() {
               className="w-full bg-primary-600 text-white px-6 py-3 rounded-lg hover:bg-primary-700 transition disabled:opacity-50 disabled:cursor-not-allowed"
               data-testid="place-order-btn"
             >
-              {isProcessing ? 'Processing...' : `Pay $${finalTotal.toFixed(2)}`}
+              {isProcessing ? 'Processing...' : `${payLabel} $${finalTotal.toFixed(2)}`}
             </button>
           </form>
         </div>
@@ -407,7 +409,7 @@ export default function CheckoutPage() {
               </div>
               <div className="flex justify-between text-lg font-bold text-gray-900 pt-2 border-t">
                 <span>Total</span>
-                <span data-testid="order-total">${finalTotal.toFixed(2)}</span>
+                <span data-testid={totalTestId}>${finalTotal.toFixed(2)}</span>
               </div>
             </div>
           </div>

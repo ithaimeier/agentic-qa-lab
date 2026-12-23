@@ -29,11 +29,25 @@ export const FAULT_IDS = [
   "low-contrast-total",
 ] as const;
 
-export type FaultId = (typeof FAULT_IDS)[number];
+/**
+ * Planned UI changes, not bugs: the app still does what the spec says, but labels and test
+ * ids move the way they do between releases. They break the scripted suite's locators,
+ * which is what the self-healing benchmark (qa_lab/heal/cases.yaml) needs. Switched on
+ * like faults.
+ */
+export const DRIFT_IDS = [
+  "drift-add-button-label",
+  "drift-remove-label",
+  "drift-checkout-link-label",
+  "drift-pay-button-label",
+  "drift-order-total-testid",
+] as const;
+
+export type FaultId = (typeof FAULT_IDS)[number] | (typeof DRIFT_IDS)[number];
 
 export const FAULT_COOKIE = "qa_faults";
 
-const known = new Set<string>(FAULT_IDS);
+const known = new Set<string>([...FAULT_IDS, ...DRIFT_IDS]);
 
 export function parseFaults(
   ...sources: Array<string | undefined | null>

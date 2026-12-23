@@ -12,6 +12,7 @@ export default function CartPage() {
   const qty3Fault = useFault('cart-subtotal-qty3');
   // Seeded fault low-contrast-total: the total is almost invisible on the white panel.
   const faintTotal = useFault('low-contrast-total');
+  const newCheckoutLabel = useFault('drift-checkout-link-label');
   const totalPrice = subtotal(items, { qty3Fault });
 
   if (!hydrated) {
@@ -93,7 +94,7 @@ export default function CartPage() {
               className="block w-full bg-primary-600 text-white text-center px-6 py-3 rounded-lg hover:bg-primary-700 transition"
               data-testid="checkout-btn"
             >
-              Proceed to Checkout
+              {newCheckoutLabel ? 'Go to checkout' : 'Proceed to Checkout'}
             </Link>
           </div>
         </div>

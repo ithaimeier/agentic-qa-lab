@@ -43,6 +43,7 @@ export default function ProductPage() {
   const { id } = useParams<{ id: string }>();
   const product = products.find((candidate) => candidate.id === id);
   const addItem = useCartStore((state) => state.addItem);
+  const newAddLabel = useFault("drift-add-button-label");
   const crashes = useFault("product-page-crash") && id === "prod-5";
 
   if (crashes) {
@@ -96,7 +97,7 @@ export default function ProductPage() {
             onClick={() => addItem(product)}
             className="bg-primary-600 text-white px-6 py-3 rounded-lg hover:bg-primary-700 transition"
             data-testid="add-to-cart-btn"
-            aria-label={`Add ${product.name} to cart`}
+            aria-label={newAddLabel ? `Add to cart: ${product.name}` : `Add ${product.name} to cart`}
           >
             Add to Cart
           </button>
