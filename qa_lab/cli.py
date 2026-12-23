@@ -1,9 +1,10 @@
-"""Command line: `qa-lab explore | eval | calibrate-judge | bench`."""
+"""Command line: `qa-lab explore | eval | calibrate-judge | heal | bench`."""
 
 from __future__ import annotations
 
 import argparse
 import sys
+import tempfile
 from pathlib import Path
 
 from qa_lab.agent.personas import PERSONAS
@@ -47,11 +48,36 @@ def cmd_calibrate(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if report.accuracy >= args.min_accuracy else 1
 
 
+def cmd_heal(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.heal.bench import write_report
+    from qa_lab.heal.healer import Healer
+    from qa_lab.heal.workspace import PAGE_OBJECTS, Workspace
+
+    repo = Path.cwd()
+    if not (repo / PAGE_OBJECTS).exists():
+        print(f"Run qa-lab heal from the project root: {PAGE_OBJECTS} not found.")
+        return 2
+    faults = args.faults or ""
+    out = run_dir(settings, "heal")
+    with tempfile.TemporaryDirectory(prefix="qa-heal-") as tmp:
+        workspace = Workspace(repo, Path(tmp) / "workspace", settings.base_url, faults)
+        report = Healer(make_model(settings.heal_model), workspace).heal(faults)
+        healed = workspace.read(PAGE_OBJECTS)
+    write_report(report, out)
+    if args.apply and report.healed and not report.finally_failed:
+        (repo / PAGE_OBJECTS).write_text(healed)
+    print(report.render())
+    print(f"\nReport and patch: {out}")
+    return 0 if not report.finally_failed else 1
+
+
 def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
     from qa_lab.bench.agent_bench import run_agent_bench
     from qa_lab.bench.deterministic import run_fault_matrix
     from qa_lab.bench.report import render
 
+    if args.heal:
+        return _bench_heal(args, settings)
     faults = load_faults(only=list(_faults(args.faults)) or None)
     suite = run_fault_matrix(settings.base_url, faults) if args.suite else None
     agent_result = None
@@ -83,6 +109,24 @@ def cmd_bench(args: argparse.Namespace, settings: Settings) -> int:
     return 1 if agent_result and agent_result.stopped else 0
 
 
+def _bench_heal(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.heal.bench import load_cases, run_heal_bench
+
+    cases = load_cases(only=list(_faults(args.faults)) or None)
+    if not args.yes:
+        print(f"The heal benchmark runs the healer on {len(cases)} cases with real model calls. Add --yes.")
+        return 2
+    result = run_heal_bench(
+        settings, make_model(settings.heal_model), Path.cwd(), cases, resume=not args.fresh
+    )
+    table = result.render()
+    print(table)
+    out = Path(args.output if args.output != "reports/bench.md" else "reports/bench-heal.md")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(table + "\n")
+    return 1 if result.stopped else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="qa-lab", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -103,12 +147,24 @@ def build_parser() -> argparse.ArgumentParser:
     calibrate.add_argument("--min-accuracy", type=float, default=0.85)
     calibrate.set_defaults(func=cmd_calibrate)
 
+    heal = sub.add_parser(
+        "heal", help="Triage the regression suite's failures and repair test drift in the page objects"
+    )
+    heal.add_argument("--faults", help="Seeded faults or planned UI changes to switch on")
+    heal.add_argument("--apply", action="store_true", help="Write a validated fix to the page objects")
+    heal.set_defaults(func=cmd_heal)
+
     bench = sub.add_parser("bench", help="Score detectors against the seeded-fault catalog")
     bench.add_argument("--suite", action="store_true", help="Run the scripted test suite once per fault")
     bench.add_argument(
         "--agent", action="store_true", help="Run the exploring agent once per fault (costs money)"
     )
-    bench.add_argument("--faults")
+    bench.add_argument(
+        "--heal",
+        action="store_true",
+        help="Score the healer on UI changes and real bugs (qa_lab/heal/cases.yaml)",
+    )
+    bench.add_argument("--faults", help="Comma-separated fault ids, or heal case ids with --heal")
     bench.add_argument(
         "--persona",
         choices=sorted(PERSONAS),

@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-SYSTEM_PROMPT = """\
-You are an exploratory tester working on a web shop, driving a real browser through tools.
-Your job is to find bugs a customer would hit, the way a skilled human tester would:
-form a hypothesis, try it, look at the result, and follow anything that looks wrong.
-
-# What the shop is supposed to do (the product spec)
+# What the shop is supposed to do. The exploring agent and the failure triage both read it.
+PRODUCT_SPEC = """\
 - The home page lists products. Each product has a page at /products/<id> with a video
   review, its transcript, and an "AI review summary" generated from that transcript.
 - The cart shows each line's quantity and line total (price x quantity), a subtotal,
@@ -32,7 +28,18 @@ form a hypothesis, try it, look at the result, and follow anything that looks wr
   total on success). The API should never answer 5xx to a valid request.
 - Every page works on a phone-sized screen without horizontal scrolling, every control has
   an accessible name, and text meets WCAG AA contrast (4.5:1, or 3:1 for large text).
+"""
 
+SYSTEM_PROMPT = (
+    """\
+You are an exploratory tester working on a web shop, driving a real browser through tools.
+Your job is to find bugs a customer would hit, the way a skilled human tester would:
+form a hypothesis, try it, look at the result, and follow anything that looks wrong.
+
+"""
+    + "# What the shop is supposed to do (the product spec)\n"
+    + PRODUCT_SPEC
+    + """
 # How to work
 - Start with a snapshot. Act on controls by the role and accessible name in the snapshot.
 - Check numbers yourself: recompute line totals, subtotal, tax and total wherever they
@@ -49,6 +56,7 @@ form a hypothesis, try it, look at the result, and follow anything that looks wr
 - Do not invent observations: only report what tool results showed you.
 - When the charter is covered, call finish with a short summary of what you covered.
 """
+)
 
 CHARTERS: dict[str, str] = {
     "cart": (

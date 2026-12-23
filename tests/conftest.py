@@ -2,23 +2,39 @@
 
 QA_FAULTS switches seeded faults on for every browser context and API client, which is
 how `qa-lab bench --suite` measures which faults this suite catches.
+
+QA_FAILURE_DIR makes every failed test leave evidence for triage (see qa_lab/heal/evidence.py),
+and QA_ACTION_TIMEOUT_MS shortens Playwright's action timeout so a broken locator fails fast.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
-from playwright.sync_api import BrowserContext
+from playwright.sync_api import BrowserContext, Page
+from playwright.sync_api import Error as PlaywrightError
 
 from qa_lab.browser import FAULT_COOKIE
+from qa_lab.heal.evidence import (
+    ACTION_TIMEOUT_ENV,
+    FAILURE_DIR_ENV,
+    TEST_IDS_JS,
+    Frame,
+    record_failure,
+    record_page_state,
+)
 
 BASE_URL = os.environ.get("QA_BASE_URL", "http://localhost:3000").rstrip("/")
 FAULTS = os.environ.get("QA_FAULTS", "")
+FAILURE_DIR = os.environ.get(FAILURE_DIR_ENV)
+ACTION_TIMEOUT_MS = int(os.environ.get(ACTION_TIMEOUT_ENV) or 0)
+TESTS_DIR = Path(__file__).parent
+CALL_FAILED = pytest.StashKey[bool]()
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -59,3 +75,66 @@ def context(context: BrowserContext, sut: str) -> BrowserContext:
     if FAULTS:
         context.add_cookies([{"name": FAULT_COOKIE, "value": FAULTS, "url": sut}])
     return context
+
+
+def _frames(error: pytest.ExceptionInfo[BaseException]) -> list[Frame]:
+    frames = []
+    for entry in error.traceback:
+        path = Path(str(entry.path))
+        if TESTS_DIR in path.parents:
+            frames.append(Frame(path.relative_to(TESTS_DIR.parent).as_posix(), entry.lineno + 1, entry.name))
+    return frames
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(
+    item: pytest.Item, call: pytest.CallInfo[None]
+) -> Generator[None, pytest.TestReport, pytest.TestReport]:
+    report = yield
+    if report.when == "call":
+        item.stash[CALL_FAILED] = report.failed
+        if report.failed and FAILURE_DIR and call.excinfo is not None:
+            record_failure(Path(FAILURE_DIR), item.nodeid, call.excinfo.value, _frames(call.excinfo))
+    return report
+
+
+def _aria_snapshot(page: Page) -> str | None:
+    try:
+        return page.locator("body").aria_snapshot(timeout=3000)
+    except PlaywrightError:
+        return None
+
+
+def _test_ids(page: Page) -> list[str]:
+    try:
+        return list(page.evaluate(TEST_IDS_JS))
+    except PlaywrightError:
+        return []
+
+
+@pytest.fixture
+def page(page: Page, request: pytest.FixtureRequest) -> Iterator[Page]:
+    if ACTION_TIMEOUT_MS:
+        page.set_default_timeout(ACTION_TIMEOUT_MS)
+    errors: list[str] = []
+    if FAILURE_DIR:
+        page.on(
+            "console",
+            lambda message: (
+                errors.append(f"console error: {message.text}") if message.type == "error" else None
+            ),
+        )
+        page.on("pageerror", lambda error: errors.append(f"uncaught exception: {error}"))
+        page.on(
+            "response",
+            lambda response: (
+                errors.append(f"{response.status} {response.request.method} {response.url}")
+                if response.status >= 500
+                else None
+            ),
+        )
+    yield page
+    if FAILURE_DIR and request.node.stash.get(CALL_FAILED, False):
+        record_page_state(
+            Path(FAILURE_DIR), request.node.nodeid, page.url, _aria_snapshot(page), errors, _test_ids(page)
+        )

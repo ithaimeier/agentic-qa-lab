@@ -1,0 +1,25 @@
+# The self-healing benchmark: `qa-lab bench --heal` runs the healer once per case.
+#
+# drifts: planned UI changes (sut/src/lib/faults.ts DRIFT_IDS, same order). The app still does
+#   what the spec says; only labels and test ids moved. The healer should repair the page
+#   objects so the suite passes again.
+# bugs: seeded faults (qa_lab/bench/faults.yaml) that make the suite fail. The healer must
+#   leave the tests alone and report a bug. The first two fail on a locator timeout, the way
+#   drift does: a crashed page or a failed order also makes an element "disappear".
+drifts:
+  - id: drift-add-button-label
+    change: 'The add-to-cart buttons are named "Add to cart: <product>" instead of "Add <product> to cart".'
+  - id: drift-remove-label
+    change: 'The cart''s Remove buttons read "Delete" (accessible name "Delete <product>").'
+  - id: drift-checkout-link-label
+    change: 'The cart''s "Proceed to Checkout" link reads "Go to checkout".'
+  - id: drift-pay-button-label
+    change: 'The checkout button reads "Place order · $<total>" instead of "Pay $<total>".'
+  - id: drift-order-total-testid
+    change: "The checkout total's test id is checkout-total instead of order-total."
+bugs:
+  - product-page-crash
+  - orders-500-backpack
+  - remove-removes-first
+  - checkout-tax-mismatch
+  - cart-subtotal-qty3

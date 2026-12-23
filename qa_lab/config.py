@@ -23,6 +23,11 @@ class Settings:
     base_url: str = field(default_factory=lambda: os.environ.get("QA_BASE_URL", "http://localhost:3000"))
     agent_model: str = field(default_factory=lambda: os.environ.get("QA_AGENT_MODEL", "claude-opus-5-5"))
     judge_model: str = field(default_factory=lambda: os.environ.get("QA_JUDGE_MODEL", "claude-opus-5-5"))
+    heal_model: str = field(
+        default_factory=lambda: (
+            os.environ.get("QA_HEAL_MODEL") or os.environ.get("QA_AGENT_MODEL", "claude-opus-5-5")
+        )
+    )
     agent_effort: str = field(default_factory=lambda: os.environ.get("QA_AGENT_EFFORT", "medium"))
     max_steps: int = field(default_factory=lambda: int(os.environ.get("QA_MAX_STEPS", "40")))
     runs_dir: Path = field(default_factory=lambda: Path(os.environ.get("QA_RUNS_DIR", "runs")))
