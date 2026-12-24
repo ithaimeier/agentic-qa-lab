@@ -19,12 +19,15 @@ export async function GET(
   }
   const fresh = request.nextUrl.searchParams.get("fresh") === "1";
   try {
-    const { summary, model } = await summarizeReview(
+    const { summary, model, prompt } = await summarizeReview(
       review,
       faultsFromRequest(request),
       { fresh },
     );
-    return NextResponse.json({ product_id: id, model, ...(summary as object) });
+    return NextResponse.json(
+      { product_id: id, model, ...(summary as object) },
+      { headers: { "x-summary-prompt": prompt } },
+    );
   } catch (error) {
     console.error("review summary failed", error);
     return NextResponse.json({ error: "Summary unavailable" }, { status: 502 });
