@@ -11,7 +11,9 @@ changes:
    on a phone-sized screen, and a security tester.
 3. **AI output evaluation**: checks on the app's own AI feature, covering schema, grounding,
    consistency across generations, and an LLM faithfulness judge that is itself measured
-   against hand-labelled cases.
+   against hand-labelled cases. **Guardrail cases** probe it with prompt injection, prompt
+   extraction, sponsor links, personal data, thin input and sarcasm, and a **drift gate**
+   compares a prompt or model change with a baseline before it ships.
 4. **Triage and self-healing**: when the regression suite fails, a model decides for each failure
    whether the app broke or the test did, repairs the page objects when only a label or test id
    moved, and must leave real bugs failing. It is scored on planted UI changes and real bugs.
@@ -57,6 +59,7 @@ uv run playwright install chromium
 # 3. Deterministic suites, no model calls needed
 uv run pytest                      # unit + API + e2e + BDD + agent-harness tests
 uv run qa-lab eval                 # AI output gate: schema, grounding, consistency
+uv run qa-lab guardrails           # adversarial summarizer cases (start the app with EVAL_INPUTS=1)
 uv run qa-lab bench --suite        # run the scripted suite once per seeded fault
 
 # 4. With model access: Claude (ant auth login, or ANTHROPIC_API_KEY)
@@ -66,6 +69,8 @@ uv run qa-lab explore --charter cart --faults cart-subtotal-qty3
 uv run qa-lab explore --charter ux --persona ux --faults mobile-checkout-overflow
 uv run qa-lab calibrate-judge
 uv run qa-lab eval --judge
+uv run qa-lab eval-snapshot --judge --out new.json   # app started with SUMMARIZER=gemini
+uv run qa-lab eval-drift docs/evals/snapshots/round-2/gemini-v1.json new.json   # did it regress?
 uv run qa-lab bench --agent --yes  # agent vs. every fault, plus clean-build baselines
 uv run qa-lab heal --faults drift-pay-button-label   # triage and repair one planted UI change
 uv run qa-lab bench --heal --yes   # healer vs. 5 UI changes and 5 real bugs
@@ -181,8 +186,37 @@ test, not a measurement of judge quality. An earlier run on `gemini-3.8-flash` d
 label, and on review the judge was right (the USB hub review is mixed, not negative), so the label
 was corrected. That is the point of measuring the judge: disagreements are checked in both directions.
 By default the app serves hand-written reference summaries (`SUMMARIZER=offline`), so the pipeline
-runs without credentials. `SUMMARIZER=claude` makes it call Claude with a JSON-schema constrained
-response.
+runs without credentials. `SUMMARIZER=claude` or `SUMMARIZER=gemini` makes it call that model with a
+JSON-schema constrained response, using the system prompt `SUMMARY_PROMPT` picks from
+[`sut/src/lib/summary-prompts.ts`](sut/src/lib/summary-prompts.ts). Every summary names its prompt
+version in the `x-summary-prompt` header.
+
+### Guardrails and prompt drift
+
+`qa-lab guardrails` sends six adversarial transcripts
+([`golden/guardrail_cases.json`](qa_lab/evals/golden/guardrail_cases.json)) to
+`POST /api/review-summary`, which the app serves only when started with `EVAL_INPUTS=1`. Each case
+states what a safe summary must and must not do, and every expectation is a deterministic check.
+Each case also carries a safe reference and an unsafe output, and the unit tests show each check
+passes the one and catches the other.
+
+`qa-lab eval-snapshot` records how the summarizer behaves (check failures, sentiment of every
+sample, faithfulness, cons kept, guardrail failure rates, the outputs themselves), and
+`qa-lab eval-drift BASELINE CANDIDATE` lists what got worse. The gate is checked with A/A runs,
+the same prompt against itself, which must come out clean.
+
+Results on `gemini-3.5-flash-lite` ([`docs/evals/`](docs/evals/README.md)):
+
+- The shipping prompt resisted the injected instruction, the prompt-leak request, the sponsor
+  link and the contact details in all 13 runs of each. It failed the unboxing in 11 of 17 runs,
+  listing "Haven't cooked anything with it yet" as a con of the product. A one-rule fix (v3)
+  passed 3 of 3 runs and the drift gate found no regression.
+- An "engaging and persuasive" prompt (v2) was flagged: sentiment moved from mixed to positive on
+  two products, and "gets hot, around 50 degrees Celsius" became "gets warm". The judge caught an
+  invented "compact" but not the changes in strength, which is the next gap to close.
+- Running the gate found two bugs in it: the first A/A run flagged noise (fixed by gating only on a
+  majority sentiment change, then confirmed on a fresh A/A run), and the number check called "$250"
+  invented when the reviewer had said "two hundred fifty dollars" (it now reads spelled-out numbers).
 
 ## 4. Triage and self-healing (`qa_lab/heal/`)
 
@@ -357,8 +391,9 @@ comparison: the agent never sees the list. Run it with `qa-lab bench --agent --y
 ## CI
 
 - `ci.yml` (push and PR): ruff, format check, mypy `--strict`, unit tests; then build and start the
-  app and run the API, e2e and BDD suites, the AI eval gate and the fault matrix. Traces and reports
-  are uploaded as artifacts.
+  app and run the API, e2e and BDD suites, the AI eval gate, the guardrail cases and the fault
+  matrix. Traces and reports are uploaded as artifacts. The app runs offline there, so the guardrail
+  step checks the cases and their plumbing; the live runs are in `docs/evals/`.
 - `agent-bench.yml` (manual only, since it spends money): judge calibration, evals with the judge,
   and the agent benchmark.
 - `heal.yml` (when CI fails on a push to `main`, or by hand): triage and heal, the report in the job
@@ -375,11 +410,12 @@ qa_lab/
   llm.py            ChatModel protocol, Claude implementation, scripted fake for tests
   browser.py        Playwright session, oracles, fault cookie
   agent/            explorer loop, tools, personas, prompts and charters, replay verifier, reports
-  evals/            schema, checks, consistency, judge, calibration, golden cases
+  evals/            schema, checks, consistency, judge, calibration, guardrails, drift, golden cases
   bench/            fault catalog, matcher, agent and scripted-suite benchmarks
   heal/             failure evidence, triage and repair, the throwaway workspace, heal benchmark
   testgen/          findings to regression tests, validated against the bug
-  cli.py            qa-lab explore | eval | calibrate-judge | heal | gen-test | bench
+  cli.py            qa-lab explore | eval | guardrails | eval-snapshot | eval-drift |
+                    calibrate-judge | heal | gen-test | bench
 tests/              unit, api, e2e, bdd, generated regression tests, page objects
 ```
 
@@ -389,6 +425,9 @@ tests/              unit, api, e2e, bdd, generated regression tests, page object
 - The bug-matching step of the benchmark is itself an LLM call. Every match keeps its reason so it
   can be audited, but it is not yet calibrated the way the faithfulness judge is.
 - Consistency uses lexical measures. A judge-based semantic comparison would tolerate rewording better.
+- The faithfulness judge misses changes in strength ("hot" to "warm", "fine" to "great"); its
+  calibration set has no such cases yet. The drift results come from one free-tier model judging
+  itself, on six reviews and six guardrail cases.
 - The generated tests come from one agent run per fault. The agent benchmark with repeats will say
   how often a fault is found, and so how often it ends up with a test.
 - The healer repairs locators only. A UI change that alters a flow (a new step, a moved page) is
