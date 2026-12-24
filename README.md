@@ -67,6 +67,8 @@ uv run qa-lab bench --suite        # run the scripted suite once per seeded faul
 export QA_AGENT_MODEL=gemini-3.5-flash-lite QA_JUDGE_MODEL=gemini-3.5-flash-lite   # omit for Claude
 uv run qa-lab explore --charter cart --faults cart-subtotal-qty3
 uv run qa-lab explore --charter ux --persona ux --faults mobile-checkout-overflow
+uv run qa-lab targets              # the apps the agent can test, their charters, the personas
+uv run qa-lab explore --target ts-demo-shop --charter cart   # another app, from targets/*.yaml
 uv run qa-lab calibrate-judge
 uv run qa-lab eval --judge
 uv run qa-lab eval-snapshot --judge --out new.json   # app started with SUMMARIZER=gemini
@@ -100,6 +102,8 @@ Setting `QA_FAULTS=<id>` runs any suite against a faulty build.
 
 The agent gets a short product spec (what a human tester would get) and a **charter**, for example
 "explore the cart: quantities, removal, every amount shown". It has no list of the seeded faults.
+Both come from the app's target file, and the personas are files too (see
+[Targets and personas](#targets-and-personas-targets-personas)).
 
 - **Loop** (`explorer.py`): a hand-written tool-use loop on the Messages API rather than the SDK's
   tool runner, because the harness owns things the runner doesn't: a step budget the model is told
@@ -123,7 +127,7 @@ The agent gets a short product spec (what a human tester would get) and a **char
 - **Verification** (`verify.py`): LLM agents can misread a page. Each finding is replayed from the
   action log in a fresh browser with no model in the loop, and a separate verifier call compares the
   fresh evidence with the claim. Reports mark findings as confirmed or not reproduced.
-- **Personas** (`personas.py`): the same agent, pointed at a different class of bugs, each with
+- **Personas** (`personas/*.yaml`): the same agent, pointed at a different class of bugs, each with
   what it needs to notice them and with seeded faults of its own kind so it is scored too.
 
   | Persona    | Browses at   | Extra oracle                                                                                                                                | Seeded faults                                                                         |
@@ -138,6 +142,44 @@ The agent gets a short product spec (what a human tester would get) and a **char
   wide on a 390px phone, and white text on the main buttons had a 4.10:1 contrast ratio.
 - **Artifacts** per run in `runs/`: `report.md`, `report.json`, Playwright `trace.zip`, a screenshot
   per finding, and the full transcript.
+
+### Targets and personas (`targets/`, `personas/`)
+
+What the agent tests and who it tests as are data, not code. A **target** file describes one app:
+
+```yaml
+name: ts-demo-shop
+app: a web shop
+base_url: http://localhost:3100   # QA_BASE_URL overrides it
+api_prefix: /api/                 # api_request refuses anything else
+                                  # (qa-shop adds fault_cookie: qa_faults, its seeded-fault switch)
+fresh_session: an empty cart on the home page
+spec: |
+  - The cart shows each line's unit price, quantity ... and the total (subtotal + tax).
+hints:                            # target-specific testing advice for the prompt
+  - Check numbers yourself: recompute line totals, subtotal, tax and total ...
+charters:
+  cart: Explore the cart. Add several different products, change quantities ...
+```
+
+A **persona** file is a role, a viewport and the optional tools it gets (`ui_audit`); its role may
+use `{width}`, `{height}`, `{xss_canary}` and `{api_prefix}`, filled in per target. Both are
+validated strictly when loaded: an unknown key, tool, placeholder or charter stops the run before
+any model call. `qa-lab targets` lists what is available, and `--target` takes a name or a path to
+a file outside the repo, so testing another app means writing one YAML file.
+
+Two targets ship: `qa-shop` (the app in `sut/`, with its 18 seeded faults) and `ts-demo-shop`, the
+demo shop of [ts-playwright-automation-project](https://github.com/ithaimeier/ts-playwright-automation-project),
+whose spec was written from that repo's README, feature files and API tests. It has no seeded
+faults, so every finding the agent confirms there is either a real bug or a false positive.
+Moving the prompts into these files changed two lines of what the agent sees on `qa-shop`: the
+spec heading says "app" instead of "shop", and the security role no longer names a route (its
+charter does). The rest is word for word the same, which was checked against the old prompts.
+
+A scripted run on `ts-demo-shop` (no model: navigate, add to cart, `ui_audit`, API calls) passes
+through the whole pipeline, and its audit measured a real bug on the way: on a 390px phone the
+cart page is 527px wide, so the quantity button, line total and Remove button are cut off. It is
+the same overflow the audit first found in `sut/`, where it was fixed; the TS demo never got the fix.
 
 Models: every LLM call goes through one small `ChatModel` protocol (`qa_lab/llm.py`), so the agent,
 verifier, judge and matcher run on either provider, picked by model id:
@@ -409,13 +451,16 @@ sut/                Next.js app under test, seeded faults in src/lib/faults.ts
 qa_lab/
   llm.py            ChatModel protocol, Claude implementation, scripted fake for tests
   browser.py        Playwright session, oracles, fault cookie
-  agent/            explorer loop, tools, personas, prompts and charters, replay verifier, reports
+  targets.py        loads and validates targets/ and personas/
+  agent/            explorer loop, tools, prompts, replay verifier, reports
   evals/            schema, checks, consistency, judge, calibration, guardrails, drift, golden cases
   bench/            fault catalog, matcher, agent and scripted-suite benchmarks
   heal/             failure evidence, triage and repair, the throwaway workspace, heal benchmark
   testgen/          findings to regression tests, validated against the bug
-  cli.py            qa-lab explore | eval | guardrails | eval-snapshot | eval-drift |
-                    calibrate-judge | heal | gen-test | bench
+  cli.py            qa-lab explore | targets | eval | guardrails | eval-snapshot |
+                    eval-drift | calibrate-judge | heal | gen-test | bench
+targets/            one YAML file per app under test: spec, URL, charters, testing hints
+personas/           one YAML file per persona: role, viewport, extra tools
 tests/              unit, api, e2e, bdd, generated regression tests, page objects
 ```
 
