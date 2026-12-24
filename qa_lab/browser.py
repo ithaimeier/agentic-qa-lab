@@ -135,9 +135,13 @@ class BrowserSession:
         trace_path: Path | None = None,
         browser: Browser | None = None,
         viewport: tuple[int, int] = DESKTOP,
+        api_prefix: str = "/api/",
+        fault_cookie: str = FAULT_COOKIE,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.faults = faults
+        self.api_prefix = api_prefix
+        self.fault_cookie = fault_cookie
         self.headless = headless
         self.trace_path = trace_path
         self.viewport = viewport
@@ -161,7 +165,7 @@ class BrowserSession:
         self._context.set_default_timeout(ACTION_TIMEOUT_MS)
         if self.faults:
             self._context.add_cookies(
-                [{"name": FAULT_COOKIE, "value": ",".join(self.faults), "url": self.base_url}]
+                [{"name": self.fault_cookie, "value": ",".join(self.faults), "url": self.base_url}]
             )
         if self.trace_path:
             self._context.tracing.start(screenshots=True, snapshots=True)
@@ -300,8 +304,8 @@ class BrowserSession:
 
     def api_request(self, method: str, path: str, body_text: str | None = None) -> tuple[int, str]:
         """Calls the app's API with the session's cookies; the body is sent verbatim so it can be malformed."""
-        if not path.startswith("/api/"):
-            raise ActionError("api_request only calls the app's own /api/ routes.")
+        if not path.startswith(self.api_prefix):
+            raise ActionError(f"api_request only calls the app's own {self.api_prefix} routes.")
         if self._context is None:
             raise RuntimeError("BrowserSession used outside its `with` block")
         response = self._context.request.fetch(

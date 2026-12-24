@@ -14,6 +14,7 @@ from qa_lab.browser import BrowserSession
 from qa_lab.heal.evidence import TEST_IDS_JS
 from qa_lab.heal.workspace import Workspace
 from qa_lab.llm import ChatModel
+from qa_lab.targets import DEFAULT_TARGET
 from qa_lab.testgen.generator import (
     GENERATED_DIR,
     GeneratedTest,
@@ -49,6 +50,12 @@ def generate_for_run(
         for f in report.findings
         if f not in findings and (not only or f.id in only)
     ]
+    if report.target != DEFAULT_TARGET:
+        return [], skipped + [
+            f"{f.id}: found on target {report.target}; generated tests join this repo's suite, "
+            f"which tests {DEFAULT_TARGET}"
+            for f in findings
+        ]
     if not report.faults:
         # With no build that lacks the bug, half of the check cannot run. Such a test belongs in
         # the suite as xfail(strict=True) until the fix lands, written by a person.

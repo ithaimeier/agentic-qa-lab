@@ -5,6 +5,10 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from qa_lab.targets import Target
 
 # USD per million tokens: input, output, cache read, cache write (5-minute TTL).
 PRICING: dict[str, tuple[float, float, float, float]] = {
@@ -21,6 +25,10 @@ PRICING: dict[str, tuple[float, float, float, float]] = {
 @dataclass(frozen=True)
 class Settings:
     base_url: str = field(default_factory=lambda: os.environ.get("QA_BASE_URL", "http://localhost:3000"))
+    # The target the agent explores (targets/<name>.yaml, or a path); its base_url applies
+    # unless QA_BASE_URL is set.
+    target: str = field(default_factory=lambda: os.environ.get("QA_TARGET", "qa-shop"))
+    base_url_set: bool = field(default_factory=lambda: "QA_BASE_URL" in os.environ)
     agent_model: str = field(default_factory=lambda: os.environ.get("QA_AGENT_MODEL", "claude-opus-5-5"))
     judge_model: str = field(default_factory=lambda: os.environ.get("QA_JUDGE_MODEL", "claude-opus-5-5"))
     heal_model: str = field(
@@ -40,6 +48,10 @@ class Settings:
     faults: tuple[str, ...] = field(
         default_factory=lambda: tuple(f for f in os.environ.get("QA_FAULTS", "").split(",") if f)
     )
+
+    def url_for(self, target: Target) -> str:
+        """Where the target runs: QA_BASE_URL when it is set, otherwise the target's own base_url."""
+        return self.base_url if self.base_url_set else target.base_url
 
 
 def estimate_cost(

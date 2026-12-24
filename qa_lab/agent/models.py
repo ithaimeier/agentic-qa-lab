@@ -65,6 +65,7 @@ class RunStats(BaseModel):
 class RunReport(BaseModel):
     charter: str
     persona: str = "tester"
+    target: str = "qa-shop"
     faults: list[str]
     model: str
     findings: list[Finding]

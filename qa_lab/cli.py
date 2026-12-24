@@ -8,11 +8,11 @@ import tempfile
 from pathlib import Path
 
 from qa_lab.agent.personas import PERSONAS
-from qa_lab.agent.prompts import CHARTERS
 from qa_lab.agent.session import explore_and_verify, run_dir
 from qa_lab.bench.catalog import load_faults
 from qa_lab.config import Settings
 from qa_lab.gemini import make_model
+from qa_lab.targets import DEFAULT_TARGET, ConfigError, load_target, target_names
 
 
 def _faults(value: str | None) -> tuple[str, ...]:
@@ -20,14 +20,31 @@ def _faults(value: str | None) -> tuple[str, ...]:
 
 
 def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
+    target = load_target(args.target or settings.target)
+    target.charter(args.charter)  # fail on an unknown charter before any model call
     faults = _faults(args.faults) or settings.faults
-    out = run_dir(settings, args.charter if args.persona == "tester" else f"{args.charter}-{args.persona}")
+    label = "-".join(
+        part
+        for part in (target.name if target.name != DEFAULT_TARGET else "", args.charter, args.persona)
+        if part and part != "tester"
+    )
+    out = run_dir(settings, label)
     agent = make_model(settings.agent_model, settings.agent_effort)
     verifier = make_model(settings.judge_model)
-    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, args.persona)
+    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, args.persona, target)
     print(
         f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
     )
+    return 0
+
+
+def cmd_targets(args: argparse.Namespace, settings: Settings) -> int:
+    for name in target_names():
+        target = load_target(name)
+        faults = f", seeded faults via the {target.fault_cookie} cookie" if target.fault_cookie else ""
+        print(f"{target.name}: {target.description} ({settings.url_for(target)}{faults})")
+        print(f"  charters: {', '.join(target.charters)}")
+    print("personas: " + ", ".join(f"{p.name} ({p.description})" for p in PERSONAS.values()))
     return 0
 
 
@@ -191,10 +208,17 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     explore = sub.add_parser("explore", help="Run the exploring agent on one charter")
-    explore.add_argument("--charter", choices=sorted(CHARTERS), required=True)
+    explore.add_argument(
+        "--target",
+        help="Target name in targets/, or a path to a target YAML file (default: QA_TARGET or qa-shop)",
+    )
+    explore.add_argument("--charter", required=True, help="One of the target's charters (see qa-lab targets)")
     explore.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
     explore.add_argument("--persona", choices=sorted(PERSONAS), default="tester")
     explore.set_defaults(func=cmd_explore)
+
+    targets = sub.add_parser("targets", help="List the targets, their charters, and the personas")
+    targets.set_defaults(func=cmd_targets)
 
     evals = sub.add_parser("eval", help="Evaluate the AI review summaries; exits 1 on a failed gate")
     evals.add_argument("--faults")
@@ -277,7 +301,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    return int(args.func(args, Settings()))
+    try:
+        return int(args.func(args, Settings()))
+    except ConfigError as error:
+        print(f"qa-lab: {error}", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

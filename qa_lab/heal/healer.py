@@ -24,10 +24,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from qa_lab.agent.prompts import PRODUCT_SPEC
 from qa_lab.heal.evidence import Failure
 from qa_lab.heal.workspace import PAGE_OBJECTS, HealTarget, SuiteResult, failing_test_source
 from qa_lab.llm import ChatModel, ModelError, QuotaExhausted, T, Usage
+from qa_lab.targets import load_target
+
+# This repo's own suite tests the qa-shop target, so its spec is the one that applies.
+PRODUCT_SPEC = load_target("qa-shop").spec
 
 MAX_FIX_ATTEMPTS = 2
 MAX_TESTS_SHOWN = 6

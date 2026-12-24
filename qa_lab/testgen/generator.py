@@ -28,9 +28,12 @@ from pathlib import Path
 from typing import Protocol
 
 from qa_lab.agent.models import Action, Finding
-from qa_lab.agent.prompts import PRODUCT_SPEC
 from qa_lab.heal.workspace import SuiteResult
 from qa_lab.llm import ChatModel, ModelError, QuotaExhausted, Usage
+from qa_lab.targets import load_target
+
+# This repo's own suite tests the qa-shop target, so its spec is the one that applies.
+PRODUCT_SPEC = load_target("qa-shop").spec
 
 GENERATED_DIR = "tests/regression"
 PAGE_OBJECTS = "tests/pages/shop.py"

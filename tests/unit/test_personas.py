@@ -8,12 +8,12 @@ from pydantic import BaseModel
 from qa_lab.agent.explorer import Explorer
 from qa_lab.agent.models import Action
 from qa_lab.agent.personas import PERSONAS, PHONE
-from qa_lab.agent.prompts import CHARTERS
 from qa_lab.agent.verify import replay
 from qa_lab.bench.catalog import load_faults
 from qa_lab.bench.matcher import MatchResult
 from qa_lab.config import Settings
 from qa_lab.llm import ScriptedModel, ToolCall
+from qa_lab.targets import load_target
 from tests.unit.fakes import FakeDriver
 
 
@@ -55,7 +55,7 @@ def test_replay_takes_a_fresh_audit_for_the_verifier() -> None:
 def test_every_fault_names_a_known_persona_and_charter() -> None:
     faults = load_faults()
     assert {fault.persona for fault in faults} <= set(PERSONAS)
-    assert {fault.charter for fault in faults} <= set(CHARTERS)
+    assert {fault.charter for fault in faults} <= set(load_target().charters)
     assert {"ux", "security"} <= {fault.persona for fault in faults}
 
 

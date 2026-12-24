@@ -86,7 +86,7 @@ TOOLS: list[dict[str, Any]] = [
     ),
     _tool(
         "api_request",
-        "Call one of the app's /api/ routes with the browser's cookies. body_text is sent verbatim as the "
+        "Call one of the app's {api_prefix} routes with the browser's cookies. body_text is sent verbatim as the "
         "request body (it may be deliberately invalid JSON), or null for no body.",
         {
             "method": {"type": "string", "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"]},
@@ -131,9 +131,12 @@ TOOLS: list[dict[str, Any]] = [
 OPTIONAL_TOOLS = {"ui_audit"}
 
 
-def tools_for(extra: tuple[str, ...] = ()) -> list[dict[str, Any]]:
+def tools_for(extra: tuple[str, ...] = (), api_prefix: str = "/api/") -> list[dict[str, Any]]:
     """The core tools plus the optional ones a persona asks for, in a fixed order."""
-    return [tool for tool in TOOLS if tool["name"] not in OPTIONAL_TOOLS or tool["name"] in extra]
+    chosen = [tool for tool in TOOLS if tool["name"] not in OPTIONAL_TOOLS or tool["name"] in extra]
+    return [
+        {**tool, "description": tool["description"].replace("{api_prefix}", api_prefix)} for tool in chosen
+    ]
 
 
 class ToolBox:

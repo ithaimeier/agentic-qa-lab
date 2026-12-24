@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import Any
 
 from qa_lab.agent.models import RunReport, RunStats
-from qa_lab.agent.personas import PERSONAS, Persona
-from qa_lab.agent.prompts import BUDGET_EXHAUSTED, SYSTEM_PROMPT, budget_reminder, kickoff_message
+from qa_lab.agent.personas import PERSONAS
+from qa_lab.agent.prompts import BUDGET_EXHAUSTED, budget_reminder, kickoff_message, system_prompt
 from qa_lab.agent.tools import Driver, ToolBox, tools_for
 from qa_lab.config import estimate_cost
 from qa_lab.llm import ChatModel, Usage
+from qa_lab.targets import Persona, Target, load_target
 
 # After the budget is spent the model gets one turn to call finish; a second over-budget turn ends the run.
 MAX_BUDGET_REJECTIONS = 2
@@ -43,18 +44,25 @@ def _jsonable(value: Any) -> Any:
 
 
 class Explorer:
-    def __init__(self, model: ChatModel, max_steps: int = 40, persona: Persona = PERSONAS["tester"]) -> None:
+    def __init__(
+        self,
+        model: ChatModel,
+        max_steps: int = 40,
+        persona: Persona = PERSONAS["tester"],
+        target: Target | None = None,
+    ) -> None:
         self.model = model
         self.max_steps = max_steps
         self.persona = persona
-        self.system = SYSTEM_PROMPT + persona.role
-        self.tools = tools_for(persona.extra_tools)
+        self.target = target or load_target()
+        self.system = system_prompt(self.target, persona)
+        self.tools = tools_for(persona.extra_tools, self.target.api_prefix)
 
     def run(self, driver: Driver, charter: str, faults: tuple[str, ...], artifacts_dir: Path) -> RunReport:
         started = time.monotonic()
         toolbox = ToolBox(driver, artifacts_dir)
         messages: list[dict[str, Any]] = [
-            {"role": "user", "content": kickoff_message(charter, self.max_steps)}
+            {"role": "user", "content": kickoff_message(self.target, charter, self.max_steps)}
         ]
         usage = Usage()
         steps = 0
@@ -105,6 +113,7 @@ class Explorer:
         return RunReport(
             charter=charter,
             persona=self.persona.name,
+            target=self.target.name,
             faults=list(faults),
             model=self.model.model,
             findings=toolbox.findings,

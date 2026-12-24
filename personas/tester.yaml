@@ -1,0 +1,6 @@
+# The default persona: a functional exploratory tester on a desktop browser.
+name: tester
+description: Functional exploratory tester on a desktop browser.
+viewport: [1280, 900]
+tools: []
+role: ""
