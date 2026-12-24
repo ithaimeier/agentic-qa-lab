@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 
 from qa_lab.evals.calibrate import GOLDEN
-from qa_lab.evals.checks import run_checks
+from qa_lab.evals.checks import run_checks, spelled_numbers
 from qa_lab.evals.schema import VideoReview
 
 CASES = {case["id"]: case for case in json.loads(GOLDEN.read_text())["cases"]}
@@ -67,3 +67,27 @@ def test_overlong_lists_are_caught() -> None:
     output, video = _reference(5)
     output["cons"] = [f"con {n}" for n in range(6)]
     assert "length_limits" in _failed(output, video)
+
+
+@pytest.mark.parametrize(
+    ("text", "numbers"),
+    [
+        ("At two hundred fifty dollars it's a good watch", {"250"}),
+        ("For ninety-nine dollars, I'd recommend them", {"99"}),
+        ("between four and five hours", {"4", "5"}),
+        ("four or five", {"4", "5"}),
+        ("twenty one days", {"21"}),
+        ("one thousand two hundred reviews", {"1200"}),
+        ("two hundred and fifty", {"250"}),
+        ("fifty fifty", {"50"}),
+        ("no numbers here", set()),
+    ],
+)
+def test_spelled_numbers(text: str, numbers: set[str]) -> None:
+    assert spelled_numbers(text) == numbers
+
+
+def test_a_spelled_out_price_written_in_digits_is_grounded() -> None:
+    output, video = _reference(2)
+    output["pros"].append("Good watch at $250")
+    assert _failed(output, video) == set()

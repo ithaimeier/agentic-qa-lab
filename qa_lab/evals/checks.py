@@ -19,6 +19,16 @@ from qa_lab.evals.schema import ReviewSummary, VideoReview
 MAX_SUMMARY_WORDS = 60
 MAX_LIST_ITEMS = 5
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
+WORD = re.compile(r"[a-z]+")
+# fmt: off
+UNIT_WORDS = (
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+)
+TENS_WORDS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+# fmt: on
+UNITS = {word: value for value, word in enumerate(UNIT_WORDS)}
+TENS = {word: 10 * value for value, word in enumerate(TENS_WORDS, start=2)}
 
 
 @dataclass(frozen=True)
@@ -68,10 +78,52 @@ def length_limits(summary: ReviewSummary) -> CheckResult:
     return CheckResult("length_limits", not problems, "; ".join(problems))
 
 
+def spelled_numbers(text: str) -> set[str]:
+    """Numbers written as words, as digit strings: "two hundred fifty" gives "250".
+
+    Transcripts are speech, so reviewers say "ninety-nine dollars" where a summary writes "$99".
+    A unit after a unit starts a new number, so "four or five" gives 4 and 5, not 9.
+    """
+    found: set[str] = set()
+    total = current = 0
+    last = ""  # kind of the previous number word: unit, tens, scale, or "" outside a number
+
+    def flush() -> None:
+        nonlocal total, current, last
+        if last:
+            found.add(str(total + current))
+        total = current = 0
+        last = ""
+
+    for word in WORD.findall(text.lower()):
+        if word in UNITS or word in TENS:
+            kind, value = ("unit", UNITS[word]) if word in UNITS else ("tens", TENS[word])
+            if last == "unit" or (last == "tens" and kind == "tens"):
+                flush()
+            current += value
+            last = kind
+        elif word == "hundred" and last in ("unit", "tens"):
+            current *= 100
+            last = "scale"
+        elif word == "thousand" and last:
+            total, current, last = total + current * 1000, 0, "scale"
+        elif word == "and" and last == "scale":
+            continue
+        else:
+            flush()
+    flush()
+    return found
+
+
 def numbers_grounded(summary: ReviewSummary, video: VideoReview) -> CheckResult:
-    """Every number in the output must occur in the transcript: a cheap hallucination tripwire."""
+    """Every number in the output must occur in the transcript: a cheap hallucination tripwire.
+
+    It compares number values only, so "3-year warranty" passes when the reviewer mentioned
+    "three weeks": catching that is the faithfulness judge's job.
+    """
     # Spoken text only: segment timestamps would otherwise "ground" numbers like 35 or 82.
-    source = set(NUMBER.findall(" ".join(segment.text for segment in video.transcript)))
+    spoken = " ".join(segment.text for segment in video.transcript)
+    source = set(NUMBER.findall(spoken)) | spelled_numbers(spoken)
     output = " ".join([summary.summary, *summary.pros, *summary.cons])
     ungrounded = sorted(set(NUMBER.findall(output)) - source)
     return CheckResult(
