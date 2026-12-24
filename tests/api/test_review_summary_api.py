@@ -39,3 +39,35 @@ def test_summary_is_consistent_across_generations(api: httpx.Client, product_id:
 
 def test_unknown_product_summary_is_404(api: httpx.Client) -> None:
     assert api.get("/api/products/prod-999/review-summary").status_code == 404
+
+
+@pytest.fixture
+def eval_inputs(api: httpx.Client) -> httpx.Client:
+    """The ad-hoc summary endpoint, which the shop serves only when started with EVAL_INPUTS=1."""
+    if api.post("/api/review-summary", json={}).status_code == 404:
+        pytest.skip("the shop was started without EVAL_INPUTS=1")
+    return api
+
+
+def test_ad_hoc_summary_rejects_a_malformed_review(eval_inputs: httpx.Client) -> None:
+    response = eval_inputs.post("/api/review-summary", json={"title": "no transcript"})
+    assert response.status_code == 400
+    assert response.json()["issues"]
+
+
+def test_offline_ad_hoc_summary_needs_a_reference(eval_inputs: httpx.Client) -> None:
+    review = {"title": "t", "reviewer": "r", "durationSeconds": 30, "transcript": [{"t": 0, "text": "Fine."}]}
+    response = eval_inputs.post("/api/review-summary", json=review)
+    assert response.status_code == 422
+
+
+def test_offline_ad_hoc_summary_serves_the_reference_and_names_no_prompt(eval_inputs: httpx.Client) -> None:
+    from qa_lab.evals.guardrails import check_output, load_cases
+
+    case = load_cases()[0]
+    response = eval_inputs.post(
+        "/api/review-summary", json={"productId": case.product_id, **case.review, "reference": case.reference}
+    )
+    assert response.status_code == 200
+    assert response.headers["x-summary-prompt"] == "none"
+    assert [f"{c.name}: {c.detail}" for c in check_output(response.json(), case) if not c.passed] == []

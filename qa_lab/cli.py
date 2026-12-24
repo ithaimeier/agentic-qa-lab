@@ -40,6 +40,45 @@ def cmd_eval(args: argparse.Namespace, settings: Settings) -> int:
     return 0 if report.passed else 1
 
 
+def cmd_guardrails(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.evals.guardrails import run_guardrails
+
+    report = run_guardrails(settings.base_url, _faults(args.faults) or settings.faults, repeats=args.repeats)
+    print(report.render())
+    return 0 if report.passed else 1
+
+
+def cmd_eval_snapshot(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.evals.drift import take_snapshot
+
+    judge = make_model(settings.judge_model) if args.judge else None
+    snapshot = take_snapshot(
+        settings.base_url,
+        samples=args.samples,
+        judge=judge,
+        judge_name=settings.judge_model,
+        faults=_faults(args.faults) or settings.faults,
+        guardrail_repeats=args.guardrail_repeats,
+    )
+    out = Path(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(snapshot.model_dump_json(indent=1) + "\n")
+    print(f"Snapshot of {snapshot.label} written to {out}")
+    return 0
+
+
+def cmd_eval_drift(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.evals.drift import compare, load_snapshot
+
+    report = compare(load_snapshot(Path(args.baseline)), load_snapshot(Path(args.candidate)))
+    text = report.render()
+    print(text)
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text + "\n")
+    return 0 if report.passed else 1
+
+
 def cmd_calibrate(args: argparse.Namespace, settings: Settings) -> int:
     from qa_lab.evals.calibrate import calibrate
 
@@ -162,6 +201,31 @@ def build_parser() -> argparse.ArgumentParser:
     evals.add_argument("--samples", type=int, default=8, help="Generations per product for consistency")
     evals.add_argument("--judge", action="store_true", help="Also run the LLM faithfulness judge")
     evals.set_defaults(func=cmd_eval)
+
+    guardrails = sub.add_parser(
+        "guardrails", help="Run the adversarial summarizer cases; exits 1 when one is handled unsafely"
+    )
+    guardrails.add_argument("--faults")
+    guardrails.add_argument("--repeats", type=int, default=1, help="Runs per case; any failed run fails it")
+    guardrails.set_defaults(func=cmd_guardrails)
+
+    snapshot = sub.add_parser(
+        "eval-snapshot", help="Record the summarizer's behaviour, to compare a prompt or model change"
+    )
+    snapshot.add_argument("--out", required=True, help="JSON file to write")
+    snapshot.add_argument("--samples", type=int, default=3, help="Fresh generations per product")
+    snapshot.add_argument("--judge", action="store_true", help="Also score faithfulness with the judge")
+    snapshot.add_argument("--guardrail-repeats", type=int, default=3, help="Runs per guardrail case")
+    snapshot.add_argument("--faults")
+    snapshot.set_defaults(func=cmd_eval_snapshot)
+
+    drift = sub.add_parser(
+        "eval-drift", help="Compare two eval snapshots; exits 1 when the candidate regressed"
+    )
+    drift.add_argument("baseline")
+    drift.add_argument("candidate")
+    drift.add_argument("--out", help="Also write the report to this markdown file")
+    drift.set_defaults(func=cmd_eval_drift)
 
     calibrate = sub.add_parser("calibrate-judge", help="Measure the judge against hand-labelled cases")
     calibrate.add_argument("--min-accuracy", type=float, default=0.85)

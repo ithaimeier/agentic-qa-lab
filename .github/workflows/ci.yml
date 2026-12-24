@@ -45,7 +45,7 @@ jobs:
         run: |
           npm ci
           npm run build
-          npx next start -p 3000 > ../sut.log 2>&1 &
+          EVAL_INPUTS=1 npx next start -p 3000 > ../sut.log 2>&1 &
           timeout 60 bash -c 'until curl -sf http://localhost:3000/api/products > /dev/null; do sleep 1; done'
       - run: uv sync --locked
       - run: uv run playwright install --with-deps chromium
@@ -53,6 +53,8 @@ jobs:
         run: uv run pytest tests --tracing=retain-on-failure --output=test-results
       - name: AI output eval gate (deterministic checks and consistency)
         run: uv run qa-lab eval
+      - name: Guardrail cases (offline, so this checks the cases and their plumbing)
+        run: uv run qa-lab guardrails
       - name: Fault matrix (scripted suite against each seeded fault)
         run: uv run qa-lab bench --suite --output reports/bench-suite.md
       - if: always()

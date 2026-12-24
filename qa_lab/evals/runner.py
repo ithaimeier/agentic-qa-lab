@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -15,6 +17,11 @@ from qa_lab.evals.schema import ReviewSummary, VideoReview
 from qa_lab.llm import ChatModel
 
 PRODUCT_IDS = [f"prod-{n}" for n in range(1, 7)]
+# The shop answers 502 when its model call failed after its own retries, which on a free tier
+# is usually a capacity spike: wait it out instead of losing the samples already taken.
+UNAVAILABLE = {502, 503}
+UNAVAILABLE_RETRIES = 3
+UNAVAILABLE_PAUSE_S = 60.0
 
 
 @dataclass
@@ -24,6 +31,8 @@ class ProductEval:
     consistency: ConsistencyResult | None
     consistency_failures: list[str]
     faithfulness: FaithfulnessResult | None
+    # The outputs that passed the schema: the first summary, then each fresh sample.
+    outputs: list[ReviewSummary] = field(default_factory=list)
 
     @property
     def failures(self) -> list[str]:
@@ -65,9 +74,14 @@ class EvalReport:
 
 
 class SummaryClient:
-    def __init__(self, base_url: str, faults: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self, base_url: str, faults: tuple[str, ...] = (), transport: httpx.BaseTransport | None = None
+    ) -> None:
         cookies = {FAULT_COOKIE: ",".join(faults)} if faults else None
-        self._http = httpx.Client(base_url=base_url, cookies=cookies, timeout=120)
+        self._http = httpx.Client(base_url=base_url, cookies=cookies, timeout=300, transport=transport)
+        self.pause_s = UNAVAILABLE_PAUSE_S
+        # (model, prompt version) of every summary served, so a snapshot can say what made it.
+        self.sources: set[tuple[str, str]] = set()
 
     def video(self, product_id: str) -> VideoReview:
         response = self._http.get(f"/api/products/{product_id}/review")
@@ -75,11 +89,19 @@ class SummaryClient:
         return VideoReview.model_validate(response.json())
 
     def summary(self, product_id: str, fresh: bool = False) -> dict[str, Any]:
-        response = self._http.get(
-            f"/api/products/{product_id}/review-summary", params={"fresh": "1"} if fresh else None
-        )
+        params = {"fresh": "1"} if fresh else None
+        response = self._http.get(f"/api/products/{product_id}/review-summary", params=params)
+        for attempt in range(1, UNAVAILABLE_RETRIES + 1):
+            if response.status_code not in UNAVAILABLE:
+                break
+            print(
+                f"summary of {product_id} unavailable; retry {attempt}/{UNAVAILABLE_RETRIES}", file=sys.stderr
+            )
+            time.sleep(self.pause_s)
+            response = self._http.get(f"/api/products/{product_id}/review-summary", params=params)
         response.raise_for_status()
         data: dict[str, Any] = response.json()
+        self.sources.add((str(data.get("model", "")), response.headers.get("x-summary-prompt", "")))
         return data
 
 
@@ -93,6 +115,7 @@ def evaluate_product(
     video = client.video(product_id)
     first = client.summary(product_id)
     checks = run_checks(first, video)
+    first_parsed, _ = parse_summary(first)
 
     parsed: list[ReviewSummary] = []
     for _ in range(samples):
@@ -105,7 +128,8 @@ def evaluate_product(
         consistency_failures.append(f"{samples - len(parsed)} of {samples} samples failed the schema")
 
     faithfulness = judge_faithfulness(judge, video, first) if judge is not None else None
-    return ProductEval(product_id, checks, consistency, consistency_failures, faithfulness)
+    outputs = ([first_parsed] if first_parsed is not None else []) + parsed
+    return ProductEval(product_id, checks, consistency, consistency_failures, faithfulness, outputs)
 
 
 def run_evals(
