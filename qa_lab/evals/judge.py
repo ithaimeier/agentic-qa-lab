@@ -29,6 +29,10 @@ You check AI-generated summaries of product video reviews for faithfulness to th
    - contradicted: the transcript says something incompatible with it.
    - unsupported: the transcript does not say it (including plausible but unstated specs,
      prices, warranties or generalisations beyond what the reviewer said).
+   A paraphrase keeps the strength of the original. A claim that is clearly more or less
+   favourable, certain or frequent than what the reviewer said ("acceptable" turned into
+   praise, "often" into "every time") is contradicted, even when the topic is right. Different
+   words of the same strength are supported.
 3. For supported or contradicted claims, quote the transcript sentence as evidence;
    otherwise leave evidence empty.
 Judge only against the transcript, never against what you know about such products."""
