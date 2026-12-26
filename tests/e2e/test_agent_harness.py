@@ -72,7 +72,7 @@ def test_finding_is_captured_and_confirmed_by_replay(browser: Browser, sut: str,
     assert Path(report.findings[0].screenshot or "").exists()
     assert (tmp_path / "trace.zip").exists()
 
-    verify_findings(report, _verifier(), lambda: BrowserSession(sut, faults, browser=browser))
+    verify_findings(report, _verifier(), lambda: BrowserSession(sut, faults, browser=browser), "The spec.")
     assert report.findings[0].verification == "confirmed"
 
 
@@ -86,7 +86,7 @@ def test_same_finding_does_not_reproduce_on_a_clean_build(browser: Browser, sut:
         [ToolCall("2", "report_finding", FINDING)],
     ]
     report = _explore(browser, sut, (), turns, tmp_path)
-    verify_findings(report, _verifier(), lambda: BrowserSession(sut, (), browser=browser))
+    verify_findings(report, _verifier(), lambda: BrowserSession(sut, (), browser=browser), "The spec.")
     assert report.findings[0].verification == "not-reproduced"
 
 

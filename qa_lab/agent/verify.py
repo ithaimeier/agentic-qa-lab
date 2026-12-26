@@ -21,11 +21,17 @@ from qa_lab.llm import ChatModel, ModelError
 DriverFactory = Callable[[], AbstractContextManager[Driver]]
 
 VERIFIER_SYSTEM = """\
-You verify bug reports for a web shop. You get a bug report, the actions that were replayed
-in a fresh browser session together with their fresh results, and the final page state and
-signals. Decide whether this fresh evidence shows the reported bug. Base the decision only
-on the evidence given. If the evidence is insufficient to tell, answer reproduced=false and
-say what is missing. Order ids and timestamps differ between sessions; ignore that."""
+You verify bug reports for a web app. You get the product spec, a bug report, the actions that
+were replayed in a fresh browser session together with their fresh results, and the final page
+state and signals. Answer reproduced=true only when both hold:
+1. The fresh evidence shows the behaviour the report describes.
+2. That behaviour is a defect: it breaks the spec, or it is an error no user should meet, such
+   as a crash or an uncaught exception. The report's own "expected" can be wrong. When the app
+   does what the spec says, answer reproduced=false and name the spec line.
+Injected markup that the page shows as text was escaped, which is correct. It ran as script only
+if a [script-injection] signal says so.
+Base the decision only on the evidence given. If the evidence is insufficient to tell, answer
+reproduced=false and say what is missing. Order ids and timestamps differ between sessions; ignore that."""
 
 
 class Verdict(BaseModel):
@@ -90,9 +96,10 @@ def replay(driver: Driver, actions: list[Action], end_page: str | None = None) -
     return log
 
 
-def _evidence(finding: Finding, replay_log: list[str], snapshot: str, signals: list[str]) -> str:
+def _evidence(finding: Finding, spec: str, replay_log: list[str], snapshot: str, signals: list[str]) -> str:
     return "\n\n".join(
         [
+            f"Product spec:\n{spec}",
             f"Bug report: {finding.title}\nExpected: {finding.expected}\nActual: {finding.actual}\n"
             f"Steps given: {'; '.join(finding.steps_to_reproduce)}",
             "Replayed actions and fresh results:\n" + "\n".join(replay_log or ["(none)"]),
@@ -102,7 +109,7 @@ def _evidence(finding: Finding, replay_log: list[str], snapshot: str, signals: l
     )
 
 
-def verify_findings(report: RunReport, model: ChatModel, new_driver: DriverFactory) -> RunReport:
+def verify_findings(report: RunReport, model: ChatModel, new_driver: DriverFactory, spec: str) -> RunReport:
     for finding in report.findings:
         with new_driver() as driver:
             log = replay(driver, report.actions[: finding.after_action], finding.page)
@@ -110,7 +117,9 @@ def verify_findings(report: RunReport, model: ChatModel, new_driver: DriverFacto
             signals = [signal.describe() for signal in driver.new_signals()]
         try:
             verdict, _ = model.structured(
-                system=VERIFIER_SYSTEM, prompt=_evidence(finding, log, snapshot, signals), schema=Verdict
+                system=VERIFIER_SYSTEM,
+                prompt=_evidence(finding, spec, log, snapshot, signals),
+                schema=Verdict,
             )
         except ModelError as error:
             finding.verification, finding.verification_note = "unverified", str(error)

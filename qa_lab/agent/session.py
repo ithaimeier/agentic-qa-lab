@@ -52,6 +52,6 @@ def explore_and_verify(
     def fresh_session() -> BrowserSession:
         return session(headless=True)
 
-    verify_findings(report, verifier, fresh_session)
+    verify_findings(report, verifier, fresh_session, app.spec)
     write_report(report, out_dir)
     return report

@@ -68,9 +68,12 @@ def _verify(reproduced: bool) -> Finding:
 
     def reply(prompt: str, schema: type[BaseModel]) -> BaseModel:
         assert "Replayed actions" in prompt
+        assert "Product spec:\n- Names have 3 letters." in prompt
         return Verdict(reproduced=reproduced, reason="seen" if reproduced else "not seen")
 
-    report = verify_findings(_report(), ScriptedModel(structured_reply=reply), new_driver)
+    report = verify_findings(
+        _report(), ScriptedModel(structured_reply=reply), new_driver, "- Names have 3 letters."
+    )
     return report.findings[0]
 
 
