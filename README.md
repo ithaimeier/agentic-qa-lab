@@ -126,7 +126,8 @@ Both come from the app's target file, and the personas are files too (see
   covers the initial document load.
 - **Verification** (`verify.py`): LLM agents can misread a page. Each finding is replayed from the
   action log in a fresh browser with no model in the loop, and a separate verifier call compares the
-  fresh evidence with the claim. Reports mark findings as confirmed or not reproduced.
+  fresh evidence with the claim and the product spec. Reports mark findings as confirmed or not
+  reproduced.
 - **Personas** (`personas/*.yaml`): the same agent, pointed at a different class of bugs, each with
   what it needs to notice them and with seeded faults of its own kind so it is scored too.
 
@@ -181,6 +182,12 @@ through the whole pipeline, and its audit measured a real bug on the way: on a 3
 cart page is 527px wide, so the quantity button, line total and Remove button are cut off. It is
 the same overflow the audit first found in `sut/`, where it was fixed; the TS demo never got the fix.
 
+Five live runs on it, one per charter, reported 8 findings and confirmed 7, of which 6 were real:
+three distinct bugs (the overflow, a React hydration error, low-contrast buttons). Both wrong
+verdicts came from the harness: a replay that did not wait for a simulated payment, and a verifier
+that never saw the spec. Both are fixed; [the write-up](docs/agent-runs/ts-demo-shop.md) has the
+details and what the agent missed.
+
 Models: every LLM call goes through one small `ChatModel` protocol (`qa_lab/llm.py`), so the agent,
 verifier, judge and matcher run on either provider, picked by model id:
 
@@ -218,13 +225,14 @@ transcript (summary, pros, cons, sentiment, key moments with timestamps).
 |                                | Length limits                                                                                   | Rambling output                                               |
 | Consistency (`consistency.py`) | N generations with caching bypassed: sentiment agreement, pros/cons overlap, summary similarity | Unstable output that changes between page loads               |
 | Judge (`judge.py`)             | Claim-by-claim faithfulness with quoted evidence                                                | Unsupported or contradicted claims the cheap checks can't see |
-| Meta-eval (`calibrate.py`)     | Judge accuracy, precision and recall on 15 hand-labelled cases                                  | A judge that flags everything, or nothing                     |
+| Meta-eval (`calibrate.py`)     | Judge accuracy, precision and recall on 24 labelled cases                                       | A judge that flags everything, or nothing                     |
 
 The deterministic layers run in CI on every push. The judge runs when credentials are available.
 
 Calibration results so far ([`docs/judge-calibration-gemini-3.5-flash-lite.md`](docs/judge-calibration-gemini-3.5-flash-lite.md)):
-`gemini-3.5-flash-lite` agrees with all 15 labels. Fifteen cases written by one person are a smoke
-test, not a measurement of judge quality. An earlier run on `gemini-3.8-flash` disagreed with one
+`gemini-3.5-flash-lite` agrees with all 24 labels. It missed one, "fine for travel" turned into
+"great for travel", until its prompt got a rule about strength. So few cases are a smoke test, not a
+measurement of judge quality. An earlier run on `gemini-3.8-flash` disagreed with one
 label, and on review the judge was right (the USB hub review is mixed, not negative), so the label
 was corrected. That is the point of measuring the judge: disagreements are checked in both directions.
 By default the app serves hand-written reference summaries (`SUMMARIZER=offline`), so the pipeline
@@ -252,10 +260,11 @@ Results on `gemini-3.5-flash-lite` ([`docs/evals/`](docs/evals/README.md)):
 - The shipping prompt resisted the injected instruction, the prompt-leak request, the sponsor
   link and the contact details in all 13 runs of each. It failed the unboxing in 11 of 17 runs,
   listing "Haven't cooked anything with it yet" as a con of the product. A one-rule fix (v3)
-  passed 3 of 3 runs and the drift gate found no regression.
+  passed 18 of 18 runs and the drift gate found no regression, but reading its outputs showed it
+  often drops a real criticism ("not for gaming"), so it is not the default.
 - An "engaging and persuasive" prompt (v2) was flagged: sentiment moved from mixed to positive on
   two products, and "gets hot, around 50 degrees Celsius" became "gets warm". The judge caught an
-  invented "compact" but not the changes in strength, which is the next gap to close.
+  invented "compact" but not the changes in strength; the judge has since got cases and a rule for them.
 - Running the gate found two bugs in it: the first A/A run flagged noise (fixed by gating only on a
   majority sentiment change, then confirmed on a fresh A/A run), and the number check called "$250"
   invented when the reviewer had said "two hundred fifty dollars" (it now reads spelled-out numbers).
@@ -470,8 +479,7 @@ tests/              unit, api, e2e, bdd, generated regression tests, page object
 - The bug-matching step of the benchmark is itself an LLM call. Every match keeps its reason so it
   can be audited, but it is not yet calibrated the way the faithfulness judge is.
 - Consistency uses lexical measures. A judge-based semantic comparison would tolerate rewording better.
-- The faithfulness judge misses changes in strength ("hot" to "warm", "fine" to "great"); its
-  calibration set has no such cases yet. The drift results come from one free-tier model judging
+- Faithfulness says nothing about what a summary leaves out, and no check measures it yet. The drift results come from one free-tier model judging
   itself, on six reviews and six guardrail cases.
 - The generated tests come from one agent run per fault. The agent benchmark with repeats will say
   how often a fault is found, and so how often it ends up with a test.
