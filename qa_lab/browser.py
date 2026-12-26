@@ -253,6 +253,22 @@ class BrowserSession:
         with suppress(PlaywrightTimeout):
             self.page.wait_for_load_state("load", timeout=SETTLE_TIMEOUT_MS)
 
+    def path(self) -> str:
+        """The current path, asked of the page itself: page.url can lag behind a client-side navigation."""
+        try:
+            return str(self.page.evaluate("location.pathname"))
+        except PlaywrightError:  # mid-navigation
+            return urlparse(self.page.url).path
+
+    def wait_for_path(self, path: str) -> bool:
+        """Waits for a navigation no request announces, such as one behind a timer; False if it never comes."""
+        try:
+            self.page.wait_for_function("path => location.pathname === path", arg=path)
+        except PlaywrightTimeout:
+            return False
+        self._settle()
+        return True
+
     def navigate(self, path: str) -> None:
         if not path.startswith("/"):
             raise ActionError("Only paths on the app under test are allowed, e.g. '/cart'.")

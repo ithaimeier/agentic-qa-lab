@@ -173,3 +173,18 @@ def test_an_action_waits_for_the_requests_and_navigation_it_triggers(
         assert "/success" in snapshot.splitlines()[0]
     else:
         assert outcome in kinds and "could not place your order" in snapshot
+
+
+def test_replay_waits_out_a_navigation_behind_a_timer(browser: Browser, sut: str) -> None:
+    # A simulated payment (setTimeout, then a redirect) sends no request to wait for. The live
+    # agent's thinking time covers it; a replay has none. Found on ts-demo-shop, where it marked
+    # a real finding on the success page as not reproduced.
+    timer = "setTimeout(() => location.assign('/cart'), 1500)"
+    actions = [
+        Action(index=0, tool="navigate", input={"path": "/"}, ok=True, result="", page="blank"),
+        Action(index=1, tool="ui_audit", input={}, ok=True, result="", page="/cart"),
+    ]
+    with BrowserSession(sut, (), browser=browser) as session:
+        session.page.add_init_script(f"if (location.pathname === '/') {{ {timer} }}")
+        replay(session, actions)
+        assert session.path() == "/cart"

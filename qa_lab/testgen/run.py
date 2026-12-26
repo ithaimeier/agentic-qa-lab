@@ -32,7 +32,7 @@ def page_view(base_url: str, report: RunReport, finding: Finding) -> str:
     """Replays the finding's steps on the build without the bug and describes the page they end on."""
     viewport = PERSONAS[report.persona].viewport
     with BrowserSession(base_url, (), viewport=viewport) as session:
-        replay(session, report.actions[: finding.after_action])
+        replay(session, report.actions[: finding.after_action], finding.page)
         page = session.page
         snapshot = page.locator("body").aria_snapshot()
         test_ids = "\n".join(f"- {test_id}" for test_id in page.evaluate(TEST_IDS_JS)) or "(none)"

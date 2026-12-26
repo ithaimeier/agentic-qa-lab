@@ -30,6 +30,8 @@ class Driver(Protocol):
     def screenshot(self, path: Path) -> None: ...
     def ui_audit(self) -> str: ...
     def new_signals(self) -> list[Signal]: ...
+    def path(self) -> str: ...
+    def wait_for_path(self, path: str) -> bool: ...
 
 
 def _tool(name: str, description: str, properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
@@ -152,6 +154,7 @@ class ToolBox:
 
     def run(self, name: str, tool_input: dict[str, Any]) -> tuple[str, bool]:
         """Executes one call; returns the text for the tool_result and whether it was an error."""
+        page = self.driver.path()
         try:
             text = self._dispatch(name, tool_input)
             ok = True
@@ -165,7 +168,9 @@ class ToolBox:
             text += "\n\nNew signals since the last action:\n" + "\n".join(s.describe() for s in fresh)
         if name not in {"report_finding", "finish", "snapshot"}:
             self.actions.append(
-                Action(index=len(self.actions), tool=name, input=tool_input, ok=ok, result=text[:500])
+                Action(
+                    index=len(self.actions), tool=name, input=tool_input, ok=ok, result=text[:500], page=page
+                )
             )
         return text, not ok
 
@@ -211,6 +216,7 @@ class ToolBox:
                 **report.model_dump(),
                 id=finding_id,
                 after_action=len(self.actions),
+                page=self.driver.path(),
                 signals=recent,
                 screenshot=str(screenshot),
             )

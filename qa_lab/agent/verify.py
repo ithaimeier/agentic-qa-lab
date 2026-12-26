@@ -35,12 +35,28 @@ class Verdict(BaseModel):
     reason: str
 
 
-def replay(driver: Driver, actions: list[Action]) -> list[str]:
-    """Re-runs the replayable actions; returns a log line per action with its fresh result."""
-    log = []
+def replay(driver: Driver, actions: list[Action], end_page: str | None = None) -> list[str]:
+    """Re-runs the replayable actions; returns a log line per action with its fresh result.
+
+    A live agent takes seconds to think between actions, and an app can use that time: a page
+    that navigates after a timer gets there before the agent's next action, but not before a
+    replay's. So each action first waits for the page it was recorded on, and the replay ends on
+    `end_page`. When a page is not reached the build behaves differently, so later waits are
+    skipped and the log shows what happened.
+    """
+    log: list[str] = []
+    in_step = True
+
+    def reach(page: str | None) -> None:
+        nonlocal in_step
+        if in_step and page is not None and driver.path() != page:
+            in_step = driver.wait_for_path(page)
+
     for action in actions:
         if not action.replayable:
             continue
+        if log:  # the first action starts from a blank page
+            reach(action.page)
         args = action.input
         try:
             match action.tool:
@@ -69,6 +85,8 @@ def replay(driver: Driver, actions: list[Action]) -> list[str]:
         except ActionError as error:
             result = f"failed: {error}"
         log.append(f"{action.tool}({args}) -> {result}")
+    if log:
+        reach(end_page)
     return log
 
 
@@ -87,7 +105,7 @@ def _evidence(finding: Finding, replay_log: list[str], snapshot: str, signals: l
 def verify_findings(report: RunReport, model: ChatModel, new_driver: DriverFactory) -> RunReport:
     for finding in report.findings:
         with new_driver() as driver:
-            log = replay(driver, report.actions[: finding.after_action])
+            log = replay(driver, report.actions[: finding.after_action], finding.page)
             snapshot = driver.snapshot()
             signals = [signal.describe() for signal in driver.new_signals()]
         try:

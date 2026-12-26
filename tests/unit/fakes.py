@@ -17,10 +17,20 @@ class FakeDriver:
         self.calls: list[str] = []
         self.pending: list[Signal] = []
         self.screenshots: list[Path] = []
+        self.delayed_url: str | None = None  # where a timer takes the page, if something waits for it
         self.audit = "No layout, naming or contrast problems found on this page."
 
     def emit(self, signal: Signal) -> None:
         self.pending.append(signal)
+
+    def path(self) -> str:
+        return self.url
+
+    def wait_for_path(self, path: str) -> bool:
+        self.calls.append(f"wait_for_path {path}")
+        if path == self.delayed_url:
+            self.url = path
+        return self.url == path
 
     def navigate(self, path: str) -> None:
         self.calls.append(f"navigate {path}")

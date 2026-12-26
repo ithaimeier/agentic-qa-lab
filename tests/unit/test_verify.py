@@ -81,3 +81,40 @@ def test_reproduced_finding_is_confirmed() -> None:
 
 def test_unreproduced_finding_is_marked() -> None:
     assert _verify(False).verification == "not-reproduced"
+
+
+def _on(page: str, tool: str, **args: str) -> Action:
+    return Action(index=0, tool=tool, input=args, ok=True, result="", page=page)
+
+
+PURCHASE = [
+    _on("blank", "navigate", path="/checkout"),
+    _on("/checkout", "click", role="button", name="Pay"),
+    _on("/success", "ui_audit"),
+]
+
+
+def test_replay_waits_for_the_page_an_action_was_recorded_on() -> None:
+    driver = FakeDriver(pages={"/checkout": "", "/success": ""})
+    driver.delayed_url = "/success"
+    replay(driver, PURCHASE)
+    assert driver.calls == [
+        "navigate /checkout",
+        "click button Pay",
+        "wait_for_path /success",
+        "ui_audit /success",
+    ]
+
+
+def test_replay_ends_on_the_page_the_finding_was_reported_from() -> None:
+    driver = FakeDriver(pages={"/checkout": "", "/success": ""})
+    driver.delayed_url = "/success"
+    replay(driver, PURCHASE[:2], end_page="/success")
+    assert driver.url == "/success"
+
+
+def test_replay_waits_once_for_a_page_that_never_comes() -> None:
+    driver = FakeDriver(pages={"/checkout": "", "/success": ""})
+    log = replay(driver, [*PURCHASE, PURCHASE[2]], end_page="/success")
+    assert driver.calls.count("wait_for_path /success") == 1
+    assert len(log) == 4

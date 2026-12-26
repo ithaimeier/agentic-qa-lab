@@ -23,6 +23,7 @@ class Action(BaseModel):
     input: dict[str, Any]
     ok: bool
     result: str
+    page: str | None = Field(None, description="Path the browser was on when the action started")
 
     @property
     def replayable(self) -> bool:
@@ -45,6 +46,7 @@ class FindingReport(BaseModel):
 class Finding(FindingReport):
     id: str
     after_action: int = Field(description="Number of actions taken when the finding was reported")
+    page: str | None = Field(None, description="Path the browser was on when the finding was reported")
     signals: list[str] = Field(default_factory=list)
     screenshot: str | None = None
     verification: VerificationStatus = "unverified"
