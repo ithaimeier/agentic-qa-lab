@@ -25,6 +25,7 @@ A changed label or test id that breaks no spec line is not a fault. It is a plan
    path intact and make the faulty one a small branch.
 3. `qa_lab/bench/faults.yaml`: add it at the same position as in `FAULT_IDS` (a unit test compares
    the lists in order), with
+   - `severity`: `critical`, `major` or `minor`, as defined at the top of the file,
    - `charter`: one in `targets/qa-shop.yaml` whose scope reaches the fault,
    - `persona`: only when it is not `tester`,
    - `symptom`: what a correct bug report would say. The matcher compares findings with this text,

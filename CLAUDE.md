@@ -22,7 +22,7 @@ fault on. After editing `sut/`, rebuild and restart it: `next start` serves the 
 
 ## Model calls
 
-`explore`, `heal`, `gen-test`, `calibrate-judge`, `bench --agent`, `bench --heal` and anything with
+`explore`, `campaign`, `heal`, `gen-test`, `calibrate-judge`, `bench --agent`, `bench --heal` and anything with
 `--judge` call a real model. The default is Claude, which is billed. For Gemini's free tier set
 `QA_AGENT_MODEL` and `QA_JUDGE_MODEL` to `gemini-3.5-flash-lite` (500 requests a day; one explore
 run uses about 45). Ask before starting any of them. Unit tests use `ScriptedModel` and never call one.
@@ -32,7 +32,11 @@ run uses about 45). Ask before starting any of them. Unit tests use `ScriptedMod
 - A seeded fault is off by default, and the clean build has no known bugs. If a check fails on the
   clean build, fix the app or the check; do not loosen the check.
 - The agent never sees the fault list. Keep fault ids and symptoms out of `targets/`, `personas/`
-  and the agent's prompts, or its benchmark score means nothing.
+  and the agent's prompts, or its benchmark score means nothing. A test idea restates the spec or
+  its charter's mission; it does not point at a fault.
+- What code can decide, code decides: coverage, stopping, budgets, whether a script ran. Use a model
+  only for judgement on free text.
+- `qa_lab/bench/known_false.yaml` holds only claims a person has reviewed and rejected.
 - Tests find elements through the page objects in `tests/pages/shop.py`, by role and accessible
   name. No fixed waits: use Playwright's `expect`.
 - `tests/regression/` holds tests written by `qa-lab gen-test` and checked against their bug. After

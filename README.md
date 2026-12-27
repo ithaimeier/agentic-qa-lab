@@ -8,7 +8,9 @@ changes:
 2. **An exploratory testing agent**: an LLM (Claude or Gemini) drives a real browser through tools,
    follows user workflows, reports bugs, and every report is replayed in a fresh session to confirm
    it. **Personas** point the same agent at other classes of bugs: a UX and accessibility reviewer
-   on a phone-sized screen, and a security tester.
+   on a phone-sized screen, and a security tester. Each charter carries test ideas tagged with the
+   Heuristic Test Strategy Model, so a run shows what it left untested, and a **campaign** spends a
+   step budget where the gaps are.
 3. **AI output evaluation**: checks on the app's own AI feature, covering schema, grounding,
    consistency across generations, and an LLM faithfulness judge that is itself measured
    against hand-labelled cases. **Guardrail cases** probe it with prompt injection, prompt
@@ -25,22 +27,60 @@ review summary on every product page. It has **18 seeded faults** that can be sw
 browser session, so "does this detector find real bugs?" has a measurable answer.
 
 ```mermaid
-flowchart LR
-    subgraph SUT["sut/ (Next.js)"]
-        UI[Shop UI] --> API["/api routes"]
-        API --> SUM[AI review summary<br/>Claude or offline reference]
-        F[(qa_faults cookie<br/>18 seeded faults)] -.-> UI & API & SUM
+flowchart TB
+    TGT["Targets and personas (YAML)<br/>spec, charters, HTSM test ideas"]
+    CI["CI, on every push<br/>suites, evals, fault matrix"]
+
+    subgraph LAB["qa_lab/ and tests/ (Python)"]
+        direction LR
+        CAMP["Campaign<br/>picks the least<br/>tried charter"] --> AGENT["Exploring agent<br/>and replay verifier"]
+        AGENT -->|confirmed bugs| GEN["Test generator"]
+        GEN -->|new tests| SUITE["Test suites<br/>API, e2e, BDD,<br/>regression"]
+        SUITE <-->|"failures / fixes"| HEAL["Triage and healer"]
+        EVALS["AI output evals<br/>checks, judge, drift gate"]
     end
-    subgraph LAB["qa_lab/ (Python)"]
-        T[Deterministic suite<br/>tests/] --> SUT
-        A[Explorer agent<br/>tool loop + oracles<br/>personas: tester, ux, security] -->|Playwright| SUT
-        A --> V[Replay verifier]
-        E[AI evals<br/>checks, consistency, judge] --> API
-        B[Benchmark<br/>fault x detector] --> T & A
-        H[Healer<br/>triage + page-object repair] -->|failure evidence| T
-        G[Test generator<br/>validated against the bug] -->|tests/regression| T
-        A -->|confirmed findings| G
+
+    subgraph SUT["sut/ (Next.js shop)"]
+        direction LR
+        SHOP["Shop UI and API"] --> SUM["AI review summary"]
+        FAULTS[("18 seeded faults")] -.-> SHOP
     end
+
+    BENCH["Benchmark<br/>which detector finds which fault"]
+
+    TGT --> LAB
+    CI --> LAB
+    LAB -->|"Playwright, HTTP"| SUT
+    BENCH -->|scores| LAB
+    BENCH -->|switches faults on| SUT
+
+    classDef model fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef code fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
+    class AGENT,GEN,HEAL,EVALS,SUM model
+    class CI,TGT,SUITE,CAMP,SHOP,FAULTS,BENCH code
+    style LAB fill:#f8fafc,stroke:#94a3b8,color:#1f2937
+    style SUT fill:#f8fafc,stroke:#94a3b8,color:#1f2937
+```
+
+Yellow parts do their main work with a model. Blue ones are driven by code; the campaign and the
+benchmark ask a model only which reports describe the same bug. The path of one finding, in the same colours:
+
+```mermaid
+flowchart TB
+    EXPLORE["Agent explores a charter<br/>within a step budget"] -->|reports a finding| REPLAY["Replay of the action log<br/>in a fresh browser"]
+    REPLAY --> GATE{"Claims a script ran,<br/>but no signal?"}
+    GATE -->|no| VERIFY["Verifier compares the<br/>evidence with the spec"]
+    GATE -->|yes| REJECT["Not reproduced"]
+    VERIFY -->|not a defect| REJECT
+    VERIFY -->|confirmed| WRITE["Generator writes a test"]
+    WRITE --> PROVE{"Passes without the bug<br/>and fails with it?"}
+    PROVE -->|yes| KEPT["Kept in tests/regression"]
+    PROVE -->|"no, 3 tries"| PERSON["A person looks"]
+
+    classDef model fill:#fde68a,stroke:#b45309,color:#1f2937
+    classDef code fill:#dbeafe,stroke:#1d4ed8,color:#1f2937
+    class EXPLORE,VERIFY,WRITE model
+    class REPLAY,GATE,REJECT,PROVE,PERSON,KEPT code
 ```
 
 ## Quick start
@@ -69,6 +109,7 @@ uv run qa-lab explore --charter cart --faults cart-subtotal-qty3
 uv run qa-lab explore --charter ux --persona ux --faults mobile-checkout-overflow
 uv run qa-lab targets              # the apps the agent can test, their charters, the personas
 uv run qa-lab explore --target ts-demo-shop --charter cart   # another app, from targets/*.yaml
+uv run qa-lab campaign --target ts-demo-shop --budget 150 --yes   # charter after charter, one report
 uv run qa-lab calibrate-judge
 uv run qa-lab eval --judge
 uv run qa-lab eval-snapshot --judge --out new.json   # app started with SUMMARIZER=gemini
@@ -127,7 +168,9 @@ Both come from the app's target file, and the personas are files too (see
 - **Verification** (`verify.py`): LLM agents can misread a page. Each finding is replayed from the
   action log in a fresh browser with no model in the loop, and a separate verifier call compares the
   fresh evidence with the claim and the product spec. Reports mark findings as confirmed or not
-  reproduced.
+  reproduced. A claim that injected markup ran as script is settled before that, in code: without
+  the injection signal it is rejected, because the verifier kept taking an escaped payload for a
+  working attack whatever its prompt said.
 - **Personas** (`personas/*.yaml`): the same agent, pointed at a different class of bugs, each with
   what it needs to notice them and with seeded faults of its own kind so it is scored too.
 
@@ -144,6 +187,52 @@ Both come from the app's target file, and the personas are files too (see
 - **Artifacts** per run in `runs/`: `report.md`, `report.json`, Playwright `trace.zip`, a screenshot
   per finding, and the full transcript.
 
+### Test ideas and coverage (`qa_lab/htsm.py`)
+
+A charter is a mission plus test ideas, and each idea is tagged with one entry from three lists of
+James Bach's [Heuristic Test Strategy Model](https://www.satisfice.com) (version 6.3): a product
+factor, a quality criterion and a test technique. The category names are his; the ideas and their
+wording are this repo's.
+
+```yaml
+- id: errors-readable
+  idea: Submit checkout empty and audit it again with the errors showing.
+  factor: interfaces
+  criterion: usability
+  technique: risk
+  evidence:                       # patterns over the action log; the agent never sees them
+    - 'click button "Pay .* on /checkout'
+    - 'ui_audit on /checkout$'
+```
+
+The agent gets the ideas and is told that they are a start, not a script. What it tried is then
+computed from the action log, not taken from its summary, and the report lists the ideas it left
+out and the tried and planned counts per HTSM category. A campaign's report also names the
+categories no idea covers at all.
+
+Measured on earlier runs, this showed gaps their summaries did not mention. The live cart run on
+`ts-demo-shop` removed a line, but the first one, so the idea "remove one that is not the first" counts
+as not tried. The checkout run tried 6 of 10 ideas.
+
+"Tried" says only that the actions happened. The agent can still misread the result, and a pattern
+can be looser than its idea: the log shows that a quantity was decreased, not what it was before.
+
+### Campaigns (`qa_lab/campaign.py`)
+
+`qa-lab campaign` runs one charter after another and writes one report. The orchestrator is plain
+code, not another agent:
+
+- **What next**: the charter with the most ideas nobody has tried. The run is told which ones were
+  tried before. A charter whose last run added nothing waits behind the others.
+- **When to stop**: at the step budget; once every charter has had a run, after two in a row that tried
+  no new idea and found no new bug; or after two failures in a row. A used-up quota ends it with the report so far.
+- **Duplicates**: a model decides whether two reports describe the same bug, the only judgement in
+  the loop. Every sighting stays in the report, so a wrong merge can be seen.
+- `--gen-test` then hands each distinct bug to `gen-test`, when there is a build without the bug.
+
+An LLM coordinator was considered. Choosing the least tried charter is sorting, and stopping is
+counting, so a model would add cost and a new way to be wrong without a better decision.
+
 ### Targets and personas (`targets/`, `personas/`)
 
 What the agent tests and who it tests as are data, not code. A **target** file describes one app:
@@ -159,8 +248,11 @@ spec: |
   - The cart shows each line's unit price, quantity ... and the total (subtotal + tax).
 hints:                            # target-specific testing advice for the prompt
   - Check numbers yourself: recompute line totals, subtotal, tax and total ...
-charters:
-  cart: Explore the cart. Add several different products, change quantities ...
+charters:                         # plain text also works: a mission without ideas
+  cart:
+    mission: Explore the cart. Add several different products, change quantities ...
+    persona: tester               # who explores it unless --persona says otherwise
+    ideas: [...]                  # see above
 ```
 
 A **persona** file is a role, a viewport and the optional tools it gets (`ui_audit`); its role may
@@ -180,13 +272,14 @@ charter does). The rest is word for word the same, which was checked against the
 A scripted run on `ts-demo-shop` (no model: navigate, add to cart, `ui_audit`, API calls) passes
 through the whole pipeline, and its audit measured a real bug on the way: on a 390px phone the
 cart page is 527px wide, so the quantity button, line total and Remove button are cut off. It is
-the same overflow the audit first found in `sut/`, where it was fixed; the TS demo never got the fix.
+the same overflow the audit first found in `sut/`. The TS shop has since been fixed too.
 
 Five live runs on it, one per charter, reported 8 findings and confirmed 7, of which 6 were real:
 three distinct bugs (the overflow, a React hydration error, low-contrast buttons). Both wrong
 verdicts came from the harness: a replay that did not wait for a simulated payment, and a verifier
 that never saw the spec. Both are fixed; [the write-up](docs/agent-runs/ts-demo-shop.md) has the
-details and what the agent missed.
+details and what the agent missed. The bugs are fixed in that repo as well, each with a Playwright
+test that failed on the old build.
 
 Models: every LLM call goes through one small `ChatModel` protocol (`qa_lab/llm.py`), so the agent,
 verifier, judge and matcher run on either provider, picked by model id:
@@ -388,7 +481,8 @@ The XSS row is a false positive that the agent's replay verifier confirmed. The 
 fault on, not the XSS one. No injection signal fired, and the page showed the payload as text
 (React escaped it), but the verifier read `Thank you, <img src=x ...>!` as markup that ran. No
 test can fail on a bug that is not there, so every candidate passed with the "bug" on. Running a
-test settled what a model's reading of the page got wrong.
+test settled what a model's reading of the page got wrong. The verifier now rejects such a claim in
+code unless the signal fired.
 
 Three things the runs taught:
 
@@ -420,6 +514,17 @@ fault and writes a fault-by-detector table. For the agent, a fault counts as fou
 **confirmed** finding matches its symptom. Clean-build runs measure confirmed findings where no
 fault was seeded.
 
+The agent's scores, an idea taken from Momentic's [QA bench](https://github.com/momentic-ai/qa-bench):
+
+- **Recall**, plain and weighted by severity (critical 5, major 3, minor 1), so missing a wrong
+  total costs more than missing a faint label.
+- **Precision**, from findings whose truth is known: a planted bug, or a claim in
+  [`known_false.yaml`](qa_lab/bench/known_false.yaml), a list of findings a person checked and
+  rejected, with the reason and the run each came from. It is given before and after the replay
+  check, which shows what the check is worth.
+- Findings that match neither are listed for review, not counted as wrong: one may be a real bug
+  nobody planted.
+
 Current results for the scripted suite (`qa-lab bench --suite`):
 
 | faults                             | hand-written tests                   | with the generated tests (section 5)   |
@@ -438,6 +543,24 @@ buttons break them. The agent benchmark is the more interesting
 comparison: the agent never sees the list. Run it with `qa-lab bench --agent --yes` or the
 **Agent benchmark** workflow (manual trigger; pick a model, with an `ANTHROPIC_API_KEY` or
 `GEMINI_API_KEY` secret).
+
+## The harness, in test automation terms
+
+Most of the work here went into the harness around the model, and most of it is ordinary test
+engineering. Each row started with a failure in this repo.
+
+| Test automation | Here | What went wrong first |
+| --- | --- | --- |
+| Assertions | Checks in code wherever code can decide: the injection signal, `ui_audit`, eval checks | The verifier called an escaped payload a working XSS, even after its prompt was changed |
+| Waiting for state, not time | Replay waits for the page each action was recorded on | A real bug was "not reproduced" because the replay ran ahead of a payment timer |
+| Test isolation | Every replay, repair and generated test runs in a fresh browser or a throwaway copy of the suite | - |
+| Timeouts | Step budgets the agent is told about; reporting a bug is free | The agent saw a wrong tax rate, saved the report for the end and ran out of steps |
+| Least privilege | The agent has ten tools at most and one API prefix; the healer may edit page objects only and never remove a check | - |
+| Flaky test handling | A test that fails during a repair is rerun before the repair is blamed | A correct fix was reverted because an unrelated test timed out |
+| Testing the test | A generated test must fail with the bug and pass without it; the judge is scored on labelled cases | The judge missed "fine" turning into "great" |
+| Regression suite | Confirmed findings become tests; rejected ones go on the known-false list | - |
+| Coverage reports | Test ideas checked against the action log | The agent's summary did not say what it had skipped |
+| Release approval | The healer opens a pull request and never merges | - |
 
 ## CI
 
@@ -461,6 +584,8 @@ qa_lab/
   llm.py            ChatModel protocol, Claude implementation, scripted fake for tests
   browser.py        Playwright session, oracles, fault cookie
   targets.py        loads and validates targets/ and personas/
+  htsm.py           test ideas with HTSM tags, coverage from the action log
+  campaign.py       runs charters by what is least tried, merges duplicate bugs
   agent/            explorer loop, tools, prompts, replay verifier, reports
   evals/            schema, checks, consistency, judge, calibration, guardrails, drift, golden cases
   bench/            fault catalog, matcher, agent and scripted-suite benchmarks

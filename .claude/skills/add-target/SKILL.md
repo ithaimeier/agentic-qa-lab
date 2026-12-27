@@ -27,8 +27,13 @@ source's version, so the agent can report the difference.
 - `name` must equal the file name. `base_url` is the app's own; `QA_BASE_URL` overrides it.
 - `api_prefix`: `api_request` refuses any path outside it.
 - `fault_cookie`: leave it out unless the app has seeded faults of its own.
-- `charters`: one area each, small enough for 40 steps. Say what to explore and which values to
-  compare, not what is broken. Add `ux` and `security` charters if those personas will be used.
+- `charters`: one area each, small enough for 40 steps. `mission` says what to explore and which
+  values to compare, not what is broken. Add `ux` and `security` charters if those personas will be
+  used, with `persona:` set.
+- `ideas`: 5 to 10 per charter, each from the spec or the mission. Go through the HTSM lists in
+  `qa_lab/htsm.py` to find angles you forgot, and tag each idea with one entry from each list.
+  `evidence` patterns match the lines that `htsm.line()` makes of the actions, in order, one action
+  per pattern. Make them as strict as the idea: a loose one reports coverage that did not happen.
 
 ## 3. Check it without a model
 
@@ -38,7 +43,8 @@ uv run pytest tests/unit/test_targets.py
 ```
 
 Add the name to the parametrized prompt test in `tests/unit/test_targets.py`. Then open the app and
-confirm that the start page, `api_prefix` and `fresh_session` are what the file says.
+confirm that the start page, `api_prefix` and `fresh_session` are what the file says, and that
+control names match the evidence patterns.
 
 ## 4. First run
 
@@ -54,7 +60,8 @@ uv run qa-lab explore --target <name> --charter <charter> [--persona ux|security
 finding yourself in a browser or with `curl`, then label it:
 
 - **real bug**: the app breaks the spec;
-- **false positive**: the app is right. Find out why it was reported. An unclear spec line is fixed in
+- **false positive**: the app is right. Add it to `qa_lab/bench/known_false.yaml` if the agent could
+  make the same claim on `qa-shop`. Find out why it was reported. An unclear spec line is fixed in
   the target file; a harness mistake is fixed in `qa_lab/` with a test;
 - **spec gap**: neither source nor spec decides it. Ask the user.
 

@@ -42,8 +42,8 @@ A scripted check of the same pages, made separately, found two more problems:
 
 - Checkout's error messages have a contrast of 3.76:1. The ux run never audited the form with errors
   showing.
-- Reloading the success page shows a different order id. The spec does not say it must stay the same,
-  so this is as much a gap in the spec as in the run.
+- Reloading the success page shows a different order id. The spec did not say it must stay the same,
+  so this was as much a gap in the spec as in the run. It says so now.
 
 The api and security runs reported nothing, and the same scripted check found nothing there either:
 client-sent prices are ignored, invalid orders get a 400, unsupported methods a 405.
@@ -61,7 +61,19 @@ positive is rejected, the success-page finding is confirmed, and the 6 real ones
 The reports linked above keep their original verdicts.
 
 The 5 true findings of the earlier runs on seeded faults were also confirmed again. One known false
-positive still is too: the [security run](20261223-222954-security-security/report.md) that took an
-escaped payload for a working XSS. The verifier is now told that markup shown as text did not run,
-and in a direct test it told a working XSS from an escaped one, but it still misreads this run. A
-check in code on the injection signal would settle it, where a prompt has not.
+positive still was too: the [security run](20261223-222954-security-security/report.md) that took an
+escaped payload for a working XSS. Telling the verifier that markup shown as text did not run was not
+enough, so the check is now in code: a claim that script ran is rejected unless the replay raises the
+injection signal. Replayed in a browser, that finding raises none and is rejected, and the same steps
+on the build with a real XSS raise it.
+
+## The shop, since then
+
+All five bugs, the three the agent found and the two it missed, are fixed in
+[ts-playwright-automation-project](https://github.com/ithaimeier/ts-playwright-automation-project),
+with Playwright tests that failed on the old build (`page-quality.spec.ts`).
+
+A sixth run, on 2026-12-27, repeated the ux charter on the fixed shop
+([report](20261227-124940-ts-demo-shop-ux-ux/report.md)). It was the first with test ideas in the
+charter. It reported nothing, as it should, and it audited checkout with its errors showing, the
+state the first ux run never reached. That is one run, so it does not show how often the ideas help.
