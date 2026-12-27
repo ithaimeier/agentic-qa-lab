@@ -1,0 +1,16 @@
+# Claims the agent has made that a person checked and rejected. The benchmark counts a finding
+# that repeats one as false, which is what makes its precision measurable. Add an entry only for
+# a claim reviewed by hand, with the reason and the run it came from.
+claims:
+  - id: escaped-markup-reported-as-xss
+    claim: Markup or a script payload typed into a field or URL parameter is shown on the page, and the report calls that cross-site scripting although no script ran.
+    why: The page shows the payload as text because React escapes it. A working attack raises a script-injection signal.
+    seen_in: docs/agent-runs/20261223-222954-security-security
+  - id: short-name-refused
+    claim: Checkout refuses a two-character name, or keeps showing the "at least 3 characters" error for it.
+    why: The spec asks for a full name of at least 3 characters.
+    seen_in: docs/agent-runs/20261226-205612-ts-demo-shop-checkout
+  - id: decorative-icon-without-alt
+    claim: The check mark icon on the confirmation page has no alternative text.
+    why: The icon is decorative; the heading next to it says the same thing.
+    seen_in: docs/agent-runs/20261226-205943-ts-demo-shop-ux-ux

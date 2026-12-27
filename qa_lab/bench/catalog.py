@@ -1,4 +1,4 @@
-"""The seeded-fault catalog the benchmark scores against."""
+"""What the benchmark scores against: the seeded faults, and claims known to be false."""
 
 from __future__ import annotations
 
@@ -7,7 +7,12 @@ from pathlib import Path
 
 import yaml
 
+from qa_lab.agent.models import Severity
+
 CATALOG = Path(__file__).parent / "faults.yaml"
+KNOWN_FALSE = Path(__file__).parent / "known_false.yaml"
+# How much finding a fault counts in the weighted recall.
+SEVERITY_WEIGHT: dict[Severity, int] = {"critical": 5, "major": 3, "minor": 1}
 
 
 @dataclass(frozen=True)
@@ -15,7 +20,20 @@ class Fault:
     id: str
     charter: str
     symptom: str
+    severity: Severity
     persona: str = "tester"
+
+
+@dataclass(frozen=True)
+class KnownFalse:
+    id: str
+    claim: str
+    why: str
+    seen_in: str
+
+
+def load_known_false(path: Path = KNOWN_FALSE) -> list[KnownFalse]:
+    return [KnownFalse(**entry) for entry in yaml.safe_load(path.read_text())["claims"]]
 
 
 def load_faults(path: Path = CATALOG, only: list[str] | None = None) -> list[Fault]:

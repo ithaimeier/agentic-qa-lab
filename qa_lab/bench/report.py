@@ -5,6 +5,7 @@ from __future__ import annotations
 from qa_lab.bench.agent_bench import AgentBenchResult
 from qa_lab.bench.catalog import Fault
 from qa_lab.bench.deterministic import SuiteRun
+from qa_lab.bench.scoring import score
 
 
 def render(
@@ -14,14 +15,14 @@ def render(
 ) -> str:
     suite_by_fault = {run.fault: run for run in suite[1]} if suite else {}
     header = (
-        "| fault | charter | persona |"
+        "| fault | severity | charter | persona |"
         + (" scripted suite |" if suite else "")
         + (" agent |" if agent else "")
     )
     lines = [header, "|" + "---|" * (header.count("|") - 1)]
     for fault in faults:
         personas = {r.persona for r in agent.fault_runs if r.fault == fault.id} if agent else set()
-        row = f"| {fault.id} | {fault.charter} | {', '.join(sorted(personas)) or fault.persona} |"
+        row = f"| {fault.id} | {fault.severity} | {fault.charter} | {', '.join(sorted(personas)) or fault.persona} |"
         if suite:
             run = suite_by_fault[fault.id]
             row += f" {'caught' if run.caught else 'missed'} |"
@@ -41,7 +42,7 @@ def render(
         lines.append(f"Scripted suite: caught {caught}/{len(suite[1])} faults; clean build {clean}.")
     if agent:
         detected = sum(agent.detection_rate(fault.id) > 0 for fault in faults)
-        clean_confirmed = [title for run in agent.clean_runs for title in run.confirmed_titles]
+        clean_confirmed = [f.title for run in agent.clean_runs for f in run.findings if f.confirmed]
         clean_errors = sum(run.error is not None for run in agent.clean_runs)
         lines.append(
             f"Agent: detected {detected}/{len(faults)} faults at least once; "
@@ -50,6 +51,25 @@ def render(
             + (f"; {clean_errors} clean runs errored" if clean_errors else "")
             + f"; total cost ${agent.total_cost}."
         )
+        scores = score(faults, agent)
+        if scores.recall is not None and scores.weighted_recall is not None:
+            lines += [
+                "",
+                "| score | value |",
+                "|---|---|",
+                f"| Recall ({scores.faults_run} faults run) | {scores.recall:.0%} |",
+                f"| Recall weighted by severity | {scores.weighted_recall:.0%} |",
+                f"| Precision of what the agent reported | {scores.reported.describe()} |",
+                f"| Precision after the replay check | {scores.confirmed.describe()} |",
+            ]
+        review = [
+            f"- {f.title} (`{run.run_dir}`, {f.finding_id}, {'confirmed' if f.confirmed else 'not confirmed'})"
+            for run in agent.runs
+            for f in run.findings
+            if f.label == "unreviewed"
+        ]
+        if review:
+            lines += ["", "To review by hand, neither a planted bug nor a known false claim:", "", *review]
         if agent.stopped:
             lines.append(
                 f"Stopped early ({agent.stopped}): faults without runs show 0/0. "

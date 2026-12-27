@@ -22,8 +22,8 @@ from pydantic import BaseModel, ValidationError
 
 from qa_lab.agent.models import RunReport
 from qa_lab.agent.session import explore_and_verify
-from qa_lab.bench.catalog import Fault
-from qa_lab.bench.matcher import match_fault
+from qa_lab.bench.catalog import Fault, load_known_false
+from qa_lab.bench.matcher import LabelledFinding, label_findings
 from qa_lab.config import Settings
 from qa_lab.llm import ChatModel, QuotaExhausted
 
@@ -33,10 +33,7 @@ class FaultRun(BaseModel):
     persona: str = "tester"
     repeat: int
     detected: bool
-    matched: list[str]
-    match_reason: str
-    reported: int
-    confirmed: int
+    findings: list[LabelledFinding]
     steps: int
     cost_usd: float | None
     run_dir: str
@@ -47,8 +44,7 @@ class CleanRun(BaseModel):
     charter: str
     persona: str = "tester"
     repeat: int
-    confirmed_titles: list[str]
-    reported: int
+    findings: list[LabelledFinding]
     cost_usd: float | None
     run_dir: str
     error: str | None = None
@@ -63,6 +59,10 @@ class AgentBenchResult:
     clean_runs: list[CleanRun] = field(default_factory=list)
     # Why the benchmark stopped before its last run, such as a used-up daily quota.
     stopped: str | None = None
+
+    @property
+    def runs(self) -> list[FaultRun | CleanRun]:
+        return [*self.fault_runs, *self.clean_runs]
 
     def completed(self, fault_id: str) -> list[FaultRun]:
         return [r for r in self.fault_runs if r.fault == fault_id and r.error is None]
@@ -82,16 +82,13 @@ class AgentBenchResult:
 
 
 def _fault_run(report: RunReport, fault: Fault, matcher: ChatModel, repeat: int, out: Path) -> FaultRun:
-    match = match_fault(matcher, fault, report.confirmed)
+    findings = label_findings(matcher, fault, load_known_false(), report.findings)
     return FaultRun(
         fault=fault.id,
         persona=report.persona,
         repeat=repeat,
-        detected=bool(match.matching_finding_ids),
-        matched=match.matching_finding_ids,
-        match_reason=match.reason,
-        reported=len(report.findings),
-        confirmed=len(report.confirmed),
+        detected=any(f.confirmed and f.label == "seeded" for f in findings),
+        findings=findings,
         steps=report.stats.steps,
         cost_usd=report.stats.cost_usd,
         run_dir=str(out),
@@ -150,10 +147,7 @@ def _fault_attempt(
             persona=who,
             repeat=repeat,
             detected=False,
-            matched=[],
-            match_reason="",
-            reported=0,
-            confirmed=0,
+            findings=[],
             steps=0,
             cost_usd=None,
             run_dir=str(out),
@@ -179,8 +173,7 @@ def _clean_attempt(
             charter=charter,
             persona=who,
             repeat=repeat,
-            confirmed_titles=[f.title for f in report.confirmed],
-            reported=len(report.findings),
+            findings=label_findings(judge, None, load_known_false(), report.findings),
             cost_usd=report.stats.cost_usd,
             run_dir=str(out),
         )
@@ -190,8 +183,7 @@ def _clean_attempt(
             charter=charter,
             persona=who,
             repeat=repeat,
-            confirmed_titles=[],
-            reported=0,
+            findings=[],
             cost_usd=None,
             run_dir=str(out),
             error=error,

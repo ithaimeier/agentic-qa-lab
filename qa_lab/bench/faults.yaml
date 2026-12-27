@@ -1,67 +1,87 @@
 # Seeded faults in the app under test (sut/src/lib/faults.ts must list the same ids).
 # `charter` is the exploration charter whose scope covers the fault and `persona` the agent
 # persona that explores it (default: tester); `symptom` is what a correct bug report
-# describes, used by the matcher to decide whether a finding found it.
+# describes, used by the matcher to decide whether a finding found it. `severity` weighs it in the
+# recall: critical = wrong money, a security hole, or a page or order that fails; major = a feature
+# that works wrongly or shuts someone out; minor = visible, but the task can still be done.
 faults:
   - id: cart-subtotal-qty3
+    severity: critical
     charter: cart
     symptom: With a quantity of 3 or more, the cart charges only 2 units, so the line total, subtotal and total are too low.
   - id: checkout-tax-mismatch
+    severity: critical
     charter: checkout
     symptom: Checkout computes tax at 8% instead of 10%, so its tax and total differ from the cart's.
   - id: zip-validation-skipped
+    severity: major
     charter: checkout
     symptom: Checkout and the orders API accept an empty or invalid ZIP code and the order goes through.
   - id: remove-removes-first
+    severity: major
     charter: cart
     symptom: With several items in the cart, clicking Remove on one item removes a different item (the first one).
   - id: quantity-zero-kept
+    severity: minor
     charter: cart
     symptom: Decreasing a quantity from 1 leaves the line in the cart with quantity 0 instead of removing it.
   - id: cart-not-cleared
+    severity: major
     charter: checkout
     symptom: After a successful order the cart still contains the purchased items.
   - id: orders-500-backpack
+    severity: critical
     charter: checkout
     symptom: Ordering the Laptop Backpack fails; POST /api/orders returns HTTP 500 and checkout shows an error.
   - id: product-page-crash
+    severity: critical
     charter: product-pages
     symptom: The Wireless Mouse product page (/products/prod-5) crashes with a client-side error instead of rendering.
   - id: ai-hallucinated-claim
+    severity: major
     charter: product-pages
     symptom: The AI review summary claims a 3-year warranty that the video transcript never mentions.
   - id: ai-timestamps-out-of-range
+    severity: minor
     charter: product-pages
     symptom: The AI summary lists a key moment at a time after the end of the video.
   - id: ai-unstable-output
+    severity: major
     charter: product-pages
     symptom: The AI summary changes between loads; the overall sentiment and the listed pros differ from one request to the next.
   - id: ai-schema-drift
+    severity: major
     charter: product-pages
     symptom: The AI summary breaks its format; sentiment is capitalised and key moments have no valid time, so the page shows broken times.
   # Security faults, found by the security persona.
   - id: orders-trust-client-price
+    severity: critical
     charter: security
     persona: security
     symptom: POST /api/orders uses a price sent by the client instead of the catalog price, so an attacker can set their own price and the returned total is lowered.
   - id: orders-negative-quantity
+    severity: critical
     charter: security
     persona: security
     symptom: POST /api/orders accepts a negative quantity, so a line can reduce the order total (or make it negative) instead of being rejected with 400.
   - id: xss-confirmation-name
+    severity: critical
     charter: security
     persona: security
     symptom: The order confirmation page renders the customer's name from the URL as HTML, so injected markup runs as script (reflected XSS).
   # UX and accessibility faults, found by the UX persona.
   - id: mobile-checkout-overflow
+    severity: major
     charter: ux
     persona: ux
     symptom: On a phone-sized screen the checkout page is wider than the viewport and scrolls horizontally.
   - id: cart-buttons-unlabelled
+    severity: major
     charter: ux
     persona: ux
     symptom: The cart's quantity increase and decrease buttons have no accessible name.
   - id: low-contrast-total
+    severity: minor
     charter: ux
     persona: ux
     symptom: The cart total is shown in very light grey on white, far below readable contrast.
