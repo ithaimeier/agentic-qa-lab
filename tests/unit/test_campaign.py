@@ -173,7 +173,24 @@ def test_a_campaign_covers_every_idea_and_stops_when_runs_add_nothing(
 
     saved = json.loads((tmp_path / "campaign.json").read_text())
     assert len(saved["runs"]) == 5
-    assert "## Coverage (5 of 5 test ideas tried)" in (tmp_path / "campaign.md").read_text()
+    text = (tmp_path / "campaign.md").read_text()
+    assert "## Coverage (5 of 5 test ideas tried)" in text
+    assert (
+        "| Product factors | data 5/5 | structure, function, interfaces, platform, operations, time |" in text
+    )
+
+
+def test_runs_that_add_nothing_do_not_end_it_before_every_charter_had_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    three = TARGET.model_copy(
+        update={"charters": {**TARGET.charters, "api": Charter(mission="Call it.", ideas=[_idea("z")])}}
+    )
+    explorer = FakeExplorer(ideas=0)
+    monkeypatch.setattr(campaign, "explore_and_verify", explorer)
+    monkeypatch.setattr(campaign, "merge", lambda *_: ([], ""))  # nothing new in any run
+    Campaign(Settings(), ScriptedModel(), ScriptedModel(), three, 500, tmp_path).run()
+    assert [call[0] for call in explorer.calls] == ["ux", "cart", "api"]
 
 
 def test_the_budget_limits_the_last_run_and_ends_the_campaign(

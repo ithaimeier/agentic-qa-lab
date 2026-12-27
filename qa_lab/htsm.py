@@ -131,8 +131,12 @@ def measure(ideas: Iterable[TestIdea], actions: Sequence[Action]) -> list[IdeaCo
     ]
 
 
-def render_coverage(coverage: Sequence[IdeaCoverage]) -> list[str]:
-    """Markdown lines: the ideas not tried, then tried/planned per HTSM category and what has no idea."""
+def render_coverage(coverage: Sequence[IdeaCoverage], whole_target: bool = False) -> list[str]:
+    """Markdown lines: the ideas not tried, then tried/planned per HTSM category.
+
+    For a whole target it also lists the categories without any idea. One charter is never meant
+    to cover them all, so there the list would be noise.
+    """
     if not coverage:
         return []
     tried = [item for item in coverage if item.exercised]
@@ -140,7 +144,8 @@ def render_coverage(coverage: Sequence[IdeaCoverage]) -> list[str]:
     missed = [item for item in coverage if not item.exercised]
     if missed:
         lines += ["Not tried:", "", *[f"- {item.idea} (`{item.id}`)" for item in missed], ""]
-    lines += ["| HTSM | tried / planned | no idea planned |", "|---|---|---|"]
+    lines += ["| HTSM | tried / planned |" + (" no idea planned |" if whole_target else "")]
+    lines += ["|---|---|" + ("---|" if whole_target else "")]
     for dimension, categories in DIMENSIONS.items():
         counts = []
         empty = []
@@ -150,5 +155,6 @@ def render_coverage(coverage: Sequence[IdeaCoverage]) -> list[str]:
                 counts.append(f"{category} {sum(i.exercised for i in planned)}/{len(planned)}")
             else:
                 empty.append(category)
-        lines.append(f"| {HEADINGS[dimension]} | {', '.join(counts)} | {', '.join(empty) or '-'} |")
+        row = f"| {HEADINGS[dimension]} | {', '.join(counts)} |"
+        lines.append(row + (f" {', '.join(empty) or '-'} |" if whole_target else ""))
     return [*lines, ""]

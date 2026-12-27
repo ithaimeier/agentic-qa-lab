@@ -114,4 +114,4 @@ def test_coverage_of_a_real_run_shows_what_it_left_out() -> None:
     text = render_markdown(report)
     assert "## Coverage (5 of 6 test ideas tried)" in text
     assert "(`remove-one-of-several`)" in text
-    assert "| Product factors | function 1/2, data 2/2, operations 1/1, time 1/1 | structure, interfaces, platform |" in text  # fmt: skip
+    assert "| Product factors | function 1/2, data 2/2, operations 1/1, time 1/1 |\n" in text

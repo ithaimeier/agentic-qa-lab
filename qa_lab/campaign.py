@@ -23,7 +23,7 @@ from qa_lab.targets import Target
 
 # A run needs a few steps to reach anything, so a smaller rest of the budget is left unspent.
 MIN_STEPS = 10
-# Runs in a row that try no new idea and find no new bug.
+# Runs in a row that try no new idea and find no new bug, counted once every charter has had a run.
 DRY_RUNS = 2
 SEVERITIES: tuple[Severity, ...] = ("critical", "major", "minor")
 
@@ -201,7 +201,8 @@ class Campaign:
         latest = report.runs[-DRY_RUNS:]
         if len(latest) == DRY_RUNS and all(run.error for run in latest):
             return f"{DRY_RUNS} runs in a row failed"
-        if len(latest) == DRY_RUNS and all(run.dry for run in latest):
+        waiting = set(self.target.charters) - {run.charter for run in report.runs}
+        if not waiting and len(latest) == DRY_RUNS and all(run.dry for run in latest):
             return f"{DRY_RUNS} runs in a row tried no new idea and found no new bug"
         if self.budget - report.steps < MIN_STEPS:
             return f"step budget of {self.budget} used"
@@ -297,7 +298,7 @@ def render(report: CampaignReport) -> str:
             f"| {number} | {run.charter} | {run.persona} | {run.steps} | {run.reported} | {run.confirmed} "
             f"| {new} | {run.new_ideas} |"
         )
-    lines += ["", *render_coverage(report.coverage)]
+    lines += ["", *render_coverage(report.coverage, whole_target=True)]
     if report.notes:
         lines += ["## Notes", "", *[f"- {note}" for note in report.notes], ""]
     return "\n".join(lines)
