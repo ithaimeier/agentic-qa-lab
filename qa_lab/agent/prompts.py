@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import textwrap
 
-from qa_lab.targets import Persona, Target
+from qa_lab.targets import Charter, Persona, Target
 
 SYSTEM_TEMPLATE = """\
 You are an exploratory tester working on {app}, driving a real browser through tools.
@@ -40,9 +40,26 @@ def system_prompt(target: Target, persona: Persona | None = None) -> str:
     return prompt
 
 
-def kickoff_message(target: Target, charter: str, max_steps: int) -> str:
+def _ideas(charter: Charter, tried: frozenset[str]) -> str:
+    """The charter's test ideas, those no earlier run tried first."""
+    if not charter.ideas:
+        return ""
+    ordered = sorted(charter.ideas, key=lambda idea: idea.id in tried)
+    listing = "\n".join(
+        f"- {idea.idea}" + (" (tried in an earlier run)" if idea.id in tried else "") for idea in ordered
+    )
     return (
-        f"Charter: {target.charter(charter)}\n\n"
+        "Test ideas for this charter. Try each one, in any order that saves steps, and check its "
+        "result against the spec. They are a start, not a script: follow anything that looks wrong, "
+        f"and add ideas of your own.\n{listing}\n\n"
+    )
+
+
+def kickoff_message(target: Target, charter: str, max_steps: int, tried: frozenset[str] = frozenset()) -> str:
+    chosen = target.charter(charter)
+    return (
+        f"Charter: {chosen.mission}\n\n"
+        f"{_ideas(chosen, tried)}"
         f"You have a budget of {max_steps} exploration steps; report_finding and finish do not count. "
         "The app is open in a fresh browser session."
     )

@@ -21,17 +21,20 @@ def _faults(value: str | None) -> tuple[str, ...]:
 
 def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
     target = load_target(args.target or settings.target)
-    target.charter(args.charter)  # fail on an unknown charter before any model call
+    # An unknown charter fails here, before any model call.
+    persona = args.persona or target.charter(args.charter).persona
+    if persona not in PERSONAS:
+        raise ConfigError(f"charter {args.charter} names an unknown persona {persona!r}")
     faults = _faults(args.faults) or settings.faults
     label = "-".join(
         part
-        for part in (target.name if target.name != DEFAULT_TARGET else "", args.charter, args.persona)
+        for part in (target.name if target.name != DEFAULT_TARGET else "", args.charter, persona)
         if part and part != "tester"
     )
     out = run_dir(settings, label)
     agent = make_model(settings.agent_model, settings.agent_effort)
     verifier = make_model(settings.judge_model)
-    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, args.persona, target)
+    report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, persona, target)
     print(
         f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
     )
@@ -214,7 +217,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     explore.add_argument("--charter", required=True, help="One of the target's charters (see qa-lab targets)")
     explore.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
-    explore.add_argument("--persona", choices=sorted(PERSONAS), default="tester")
+    explore.add_argument("--persona", choices=sorted(PERSONAS), help="Default: the charter's own persona")
     explore.set_defaults(func=cmd_explore)
 
     targets = sub.add_parser("targets", help="List the targets, their charters, and the personas")

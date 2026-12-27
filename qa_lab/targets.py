@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from qa_lab.agent.tools import OPTIONAL_TOOLS
 from qa_lab.browser import DESKTOP, XSS_CANARY
+from qa_lab.htsm import TestIdea
 
 CONFIG_ROOT = Path(os.environ.get("QA_CONFIG_DIR", Path(__file__).resolve().parent.parent))
 TARGETS_DIR = CONFIG_ROOT / "targets"
@@ -33,6 +34,22 @@ ROLE_PLACEHOLDERS = frozenset({"width", "height", "xss_canary", "api_prefix"})
 
 class ConfigError(ValueError):
     """A target or persona file that is missing, malformed or refers to something unknown."""
+
+
+class Charter(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    mission: str
+    persona: str = Field("tester", description="Who explores it when no other persona is asked for")
+    ideas: list[TestIdea] = []
+
+    @field_validator("ideas")
+    @classmethod
+    def _unique_ids(cls, ideas: list[TestIdea]) -> list[TestIdea]:
+        ids = [idea.id for idea in ideas]
+        if len(set(ids)) != len(ids):
+            raise ValueError(f"duplicate idea ids: {sorted({i for i in ids if ids.count(i) > 1})}")
+        return ideas
 
 
 class Target(BaseModel):
@@ -47,16 +64,24 @@ class Target(BaseModel):
     fresh_session: str = Field(description="How a fresh session starts, for reproduction steps")
     spec: str
     hints: list[str] = []
-    charters: dict[str, str]
+    charters: dict[str, Charter]
+
+    @field_validator("charters", mode="before")
+    @classmethod
+    def _text_is_a_mission(cls, charters: object) -> object:
+        """A charter can be plain text: a mission without test ideas."""
+        if not isinstance(charters, dict):
+            return charters
+        return {name: {"mission": c} if isinstance(c, str) else c for name, c in charters.items()}
 
     @field_validator("charters")
     @classmethod
-    def _has_charters(cls, charters: dict[str, str]) -> dict[str, str]:
+    def _has_charters(cls, charters: dict[str, Charter]) -> dict[str, Charter]:
         if not charters:
             raise ValueError("a target needs at least one charter")
         return charters
 
-    def charter(self, name: str) -> str:
+    def charter(self, name: str) -> Charter:
         if name not in self.charters:
             raise ConfigError(
                 f"target {self.name} has no charter {name!r}; it has: {', '.join(sorted(self.charters))}"

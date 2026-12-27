@@ -20,6 +20,7 @@ from qa_lab.agent.personas import PERSONAS
 from qa_lab.agent.prompts import BUDGET_EXHAUSTED, budget_reminder, kickoff_message, system_prompt
 from qa_lab.agent.tools import Driver, ToolBox, tools_for
 from qa_lab.config import estimate_cost
+from qa_lab.htsm import measure
 from qa_lab.llm import ChatModel, Usage
 from qa_lab.targets import Persona, Target, load_target
 
@@ -58,11 +59,19 @@ class Explorer:
         self.system = system_prompt(self.target, persona)
         self.tools = tools_for(persona.extra_tools, self.target.api_prefix)
 
-    def run(self, driver: Driver, charter: str, faults: tuple[str, ...], artifacts_dir: Path) -> RunReport:
+    def run(
+        self,
+        driver: Driver,
+        charter: str,
+        faults: tuple[str, ...],
+        artifacts_dir: Path,
+        tried: frozenset[str] = frozenset(),
+    ) -> RunReport:
+        """`tried` holds the ids of test ideas that earlier runs covered, so this one starts elsewhere."""
         started = time.monotonic()
         toolbox = ToolBox(driver, artifacts_dir)
         messages: list[dict[str, Any]] = [
-            {"role": "user", "content": kickoff_message(self.target, charter, self.max_steps)}
+            {"role": "user", "content": kickoff_message(self.target, charter, self.max_steps, tried)}
         ]
         usage = Usage()
         steps = 0
@@ -120,6 +129,7 @@ class Explorer:
             actions=toolbox.actions,
             signals=[signal.describe() for signal in toolbox.signals],
             summary=toolbox.finished_summary or "",
+            coverage=measure(self.target.charter(charter).ideas, toolbox.actions),
             stats=RunStats(
                 steps=steps,
                 input_tokens=usage.input_tokens,

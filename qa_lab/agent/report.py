@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from qa_lab.agent.models import RunReport
+from qa_lab.htsm import render_coverage
 
 ICON = {"confirmed": "✅ confirmed", "not-reproduced": "❌ not reproduced", "unverified": "❔ unverified"}
 
@@ -40,6 +41,7 @@ def render_markdown(report: RunReport) -> str:
             *([f"- Signals: {'; '.join(finding.signals)}"] if finding.signals else []),
             "",
         ]
+    lines += render_coverage(report.coverage)
     lines += ["## Agent summary", "", report.summary or "(none)", ""]
     return "\n".join(lines)
 

@@ -29,6 +29,7 @@ def explore_and_verify(
     out_dir: Path,
     persona: str = "tester",
     target: Target | None = None,
+    tried: frozenset[str] = frozenset(),
 ) -> RunReport:
     app = target or load_target()
     if faults and app.fault_cookie is None:
@@ -47,7 +48,9 @@ def explore_and_verify(
         )
 
     with session(settings.headless, out_dir / "trace.zip") as browser:
-        report = Explorer(agent, settings.max_steps, profile, app).run(browser, charter, faults, out_dir)
+        report = Explorer(agent, settings.max_steps, profile, app).run(
+            browser, charter, faults, out_dir, tried
+        )
 
     def fresh_session() -> BrowserSession:
         return session(headless=True)

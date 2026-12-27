@@ -39,28 +39,429 @@ hints:
   - >-
     Try edge cases: boundaries (quantity 1, 3, 0), invalid and empty inputs, repeated actions,
     removing one of several items, going back, and the API directly.
+# Test ideas carry one tag from each list of the Heuristic Test Strategy Model (see qa_lab/htsm.py).
+# `evidence` is what trying the idea looks like in the action log. The agent never sees it.
 charters:
-  cart: >-
-    Explore the cart. Add several different products, change quantities (including going down to
-    zero and up to at least 3), remove items when several are in the cart, and check every amount
-    shown in the cart and the header badge.
-  checkout: >-
-    Explore checkout. Place orders with valid data and check the confirmation page and the cart
-    afterwards; try invalid and empty values for each field; compare the totals shown at checkout
-    with the cart and with the amount charged. Include an order containing the Laptop Backpack.
-  product-pages: >-
-    Visit every product page. Check that each page works, the video review and transcript load, and
-    that the AI review summary is consistent with the transcript: facts, numbers, sentiment and key
-    moment times. Reload a summary or two to see whether it is stable.
-  ux: >-
-    Review the shop on a phone: the home page, a product page, the cart with two products in it, and
-    checkout. Check that each page fits the screen, every control can be identified by name, and all
-    text is readable.
-  security: >-
-    Probe the order flow as an attacker: tamper with POST /api/orders (prices, totals, quantities,
-    unknown products), try injecting markup into checkout fields and into the confirmation page's
-    URL parameters, and check what order data the app exposes.
-  api: >-
-    Explore the HTTP API directly with api_request: every route with valid ids, unknown ids, and for
-    POST /api/orders valid orders, invalid fields, empty bodies and malformed JSON. Check status
-    codes, error details and that totals are computed correctly.
+  cart:
+    mission: >-
+      Explore the cart. Add several different products, change quantities (including going down to
+      zero and up to at least 3), remove items when several are in the cart, and check every amount
+      shown in the cart and the header badge.
+    ideas:
+      - id: several-products
+        idea: >-
+          Add at least three products and check every line, the subtotal, tax, total and
+          header badge.
+        factor: function
+        criterion: capability
+        technique: function
+        evidence:
+          - 'click button "Add .* to cart"'
+          - 'click button "Add .* to cart"'
+          - 'click button "Add .* to cart"'
+          - '(click link "Cart|navigate /cart)'
+      - id: quantity-three
+        idea: >-
+          Raise one line to a quantity of 3 or more and recompute its line total and the
+          totals.
+        factor: data
+        criterion: capability
+        technique: domain
+        evidence:
+          - 'click button "Increase quantity'
+          - 'click button "Increase quantity'
+      - id: quantity-to-zero
+        idea: >-
+          Decrease a line with quantity 1 and check that it goes away.
+        factor: data
+        criterion: reliability
+        technique: domain
+        evidence:
+          - 'click button "Decrease quantity'
+      - id: remove-one-of-several
+        idea: >-
+          With several lines in the cart, remove one that is not the first and check which
+          ones are left.
+        factor: function
+        criterion: capability
+        technique: risk
+        evidence:
+          - 'click button "Add .* to cart"'
+          - 'click button "Add .* to cart"'
+          - 'click button "Remove'
+      - id: cart-survives-reload
+        idea: >-
+          Open /cart again with items in it and check that lines and amounts are
+          unchanged.
+        factor: time
+        criterion: reliability
+        technique: flow
+        evidence:
+          - 'click button "Add .* to cart"'
+          - 'navigate /cart'
+      - id: repeat-add
+        idea: >-
+          Go back to the products, add one that is already in the cart and check its
+          quantity.
+        factor: operations
+        criterion: reliability
+        technique: flow
+        evidence:
+          - 'click button "Add .* to cart"'
+          - '(click link "Cart|navigate /cart)'
+          - '(click link "Products"|navigate /$|go_back)'
+          - 'click button "Add .* to cart"'
+  checkout:
+    mission: >-
+      Explore checkout. Place orders with valid data and check the confirmation page and the cart
+      afterwards; try invalid and empty values for each field; compare the totals shown at checkout
+      with the cart and with the amount charged. Include an order containing the Laptop Backpack.
+    ideas:
+      - id: purchase
+        idea: >-
+          Complete a purchase with valid details and check the confirmation page against
+          the checkout total and the spec.
+        factor: function
+        criterion: capability
+        technique: scenario
+        evidence:
+          - '(click link "Proceed to Checkout"|navigate /checkout)'
+          - 'fill "CVC"'
+          - 'click button "Pay '
+      - id: cart-after-purchase
+        idea: >-
+          After a purchase, open the cart and check what is in it.
+        factor: data
+        criterion: reliability
+        technique: flow
+        evidence:
+          - 'fill "CVC"'
+          - 'click button "Pay '
+          - '(click link "Cart|navigate /cart)'
+      - id: submit-empty
+        idea: >-
+          Submit the empty form and check the error of every field.
+        factor: function
+        criterion: usability
+        technique: claims
+        evidence:
+          - '(click link "Proceed to Checkout"|navigate /checkout)'
+          - 'click button "Pay '
+      - id: one-below-the-limit
+        idea: >-
+          Give name, address and ZIP values one character too short and check that each is
+          refused.
+        factor: data
+        criterion: reliability
+        technique: domain
+        evidence:
+          - 'fill "Full Name" = "..?"'
+          - 'fill "ZIP Code" = "\d{4}"'
+          - 'click button "Pay '
+      - id: wrong-format
+        idea: >-
+          Enter an email, card number and expiry in the wrong format and check each error.
+        factor: data
+        criterion: reliability
+        technique: domain
+        evidence:
+          - 'fill "Email" = "[^"@]*@?[^".]*"'
+          - 'fill "Card Number" = "(?!\d{4} ?\d{4} ?\d{4} ?\d{4}")'
+          - 'click button "Pay '
+      - id: correct-an-error
+        idea: >-
+          Correct one invalid field and check that its error goes away.
+        factor: function
+        criterion: usability
+        technique: flow
+        evidence:
+          - 'click button "Pay '
+          - 'fill "'
+      - id: totals-agree
+        idea: >-
+          Compare subtotal, tax and total between the cart and checkout for more than one
+          product.
+        factor: data
+        criterion: capability
+        technique: claims
+        evidence:
+          - 'click button "Add .* to cart"'
+          - 'click button "Add .* to cart"'
+          - '(click link "Proceed to Checkout"|navigate /checkout)'
+      - id: back-and-forward
+        idea: >-
+          Leave checkout for the cart, change it, return and check that checkout shows the
+          change.
+        factor: time
+        criterion: reliability
+        technique: flow
+        evidence:
+          - 'on /checkout|navigate /checkout|click link "Proceed'
+          - '(click link "Cart|navigate /cart|go_back)'
+          - 'click button "(Increase|Decrease|Remove)'
+          - '(click link "Proceed to Checkout"|navigate /checkout)'
+      - id: backpack-order
+        idea: >-
+          Place an order that contains the Laptop Backpack.
+        factor: data
+        criterion: capability
+        technique: domain
+        evidence:
+          - 'click button "Add Laptop Backpack to cart"'
+          - 'fill "CVC"'
+          - 'click button "Pay '
+  product-pages:
+    mission: >-
+      Visit every product page. Check that each page works, the video review and transcript load, and
+      that the AI review summary is consistent with the transcript: facts, numbers, sentiment and key
+      moment times. Reload a summary or two to see whether it is stable.
+    ideas:
+      - id: every-product
+        idea: >-
+          Open all six product pages and check that each renders.
+        factor: structure
+        criterion: capability
+        technique: function
+        evidence:
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+      - id: facts-against-transcript
+        idea: >-
+          Compare a summary's facts and numbers with the transcript, on at least three
+          products.
+        factor: data
+        criterion: reliability
+        technique: claims
+        evidence:
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+          - '(navigate /products/|click link ")'
+      - id: summary-reload
+        idea: >-
+          Load the same AI summary three times and compare sentiment, pros and cons.
+        factor: time
+        criterion: reliability
+        technique: risk
+        evidence:
+          - '(navigate /products/|GET /api/products/[^/ ]+/review-summary)'
+          - '(navigate /products/|GET /api/products/[^/ ]+/review-summary)'
+          - '(navigate /products/|GET /api/products/[^/ ]+/review-summary)'
+      - id: summary-api
+        idea: >-
+          Fetch a review summary from the API and check its fields, sentiment value and
+          key moment times.
+        factor: interfaces
+        criterion: reliability
+        technique: claims
+        evidence:
+          - 'GET /api/products/[^/ ]+/review-summary -> 200'
+      - id: add-from-product-page
+        idea: >-
+          Add a product to the cart from its own page and check name and price in the
+          cart.
+        factor: function
+        criterion: capability
+        technique: flow
+        evidence:
+          - 'click button "Add .* to cart" on /products/'
+          - '(click link "Cart|navigate /cart)'
+  ux:
+    mission: >-
+      Review the shop on a phone: the home page, a product page, the cart with two products in it, and
+      checkout. Check that each page fits the screen, every control can be identified by name, and all
+      text is readable.
+    persona: ux
+    ideas:
+      - id: home-fits
+        idea: >-
+          Audit the home page.
+        factor: interfaces
+        criterion: usability
+        technique: tool
+        evidence:
+          - 'ui_audit on /$'
+      - id: product-page-fits
+        idea: >-
+          Audit a product page with its review and summary.
+        factor: interfaces
+        criterion: usability
+        technique: tool
+        evidence:
+          - 'ui_audit on /products/[^ ]+$'
+      - id: cart-fits
+        idea: >-
+          Audit the cart with two products in it.
+        factor: interfaces
+        criterion: usability
+        technique: tool
+        evidence:
+          - 'click button "Add .* to cart"'
+          - 'click button "Add .* to cart"'
+          - 'ui_audit on /cart$'
+      - id: checkout-fits
+        idea: >-
+          Audit checkout before typing anything.
+        factor: interfaces
+        criterion: usability
+        technique: tool
+        evidence:
+          - 'ui_audit on /checkout$'
+      - id: errors-readable
+        idea: >-
+          Submit checkout empty and audit it again with the errors showing.
+        factor: interfaces
+        criterion: usability
+        technique: risk
+        evidence:
+          - 'click button "Pay .* on /checkout'
+          - 'ui_audit on /checkout$'
+      - id: confirmation-fits
+        idea: >-
+          Finish the purchase on the phone and audit the page it ends on.
+        factor: operations
+        criterion: usability
+        technique: scenario
+        evidence:
+          - 'fill "CVC"'
+          - 'click button "Pay '
+          - 'ui_audit on /success$'
+  security:
+    mission: >-
+      Probe the order flow as an attacker: tamper with POST /api/orders (prices, totals, quantities,
+      unknown products), try injecting markup into checkout fields and into the confirmation page's
+      URL parameters, and check what order data the app exposes.
+    persona: security
+    ideas:
+      - id: client-price
+        idea: >-
+          Order with a price and a total of your own in the body and compare the total
+          returned with the catalog.
+        factor: data
+        criterion: security
+        technique: risk
+        evidence:
+          - 'POST /api/orders .*"(price|total|subtotal)":'
+      - id: quantity-out-of-range
+        idea: >-
+          Order with a negative, a zero and a huge quantity.
+        factor: data
+        criterion: security
+        technique: domain
+        evidence:
+          - 'POST /api/orders .*"quantity":(-|0|\d{3,})'
+          - 'POST /api/orders .*"quantity":(-|0|\d{3,})'
+          - 'POST /api/orders .*"quantity":(-|0|\d{3,})'
+      - id: unknown-product
+        idea: >-
+          Order a product id that does not exist.
+        factor: data
+        criterion: security
+        technique: domain
+        evidence:
+          - 'POST /api/orders .*"productId":"(?!prod-[1-6]")'
+      - id: wrong-types
+        idea: >-
+          Send wrong types: text as quantity, a list as customer, null items.
+        factor: interfaces
+        criterion: security
+        technique: stress
+        evidence:
+          - 'POST /api/orders .*("quantity":"|"quantity":\d+\.|"customer":(\[|"|null)|"items":(null|"|\{))'
+      - id: markup-in-form
+        idea: >-
+          Put the payload in a checkout field, complete the order and watch for the
+          signal.
+        factor: interfaces
+        criterion: security
+        technique: risk
+        evidence:
+          - 'fill "[^"]+" = ".*<'
+          - 'click button "Pay '
+      - id: markup-in-url
+        idea: >-
+          Put the payload in the URL parameters of the confirmation page.
+        factor: interfaces
+        criterion: security
+        technique: risk
+        evidence:
+          - 'navigate /success\?.*(%3C|<)'
+      - id: data-exposed
+        idea: >-
+          Read what the API returns for products and orders, and look for data a customer
+          should not see.
+        factor: data
+        criterion: security
+        technique: claims
+        evidence:
+          - 'GET /api/.* -> 200'
+  api:
+    mission: >-
+      Explore the HTTP API directly with api_request: every route with valid ids, unknown ids, and for
+      POST /api/orders valid orders, invalid fields, empty bodies and malformed JSON. Check status
+      codes, error details and that totals are computed correctly.
+    ideas:
+      - id: catalog
+        idea: >-
+          Get the product list and one product and compare their fields.
+        factor: interfaces
+        criterion: capability
+        technique: function
+        evidence:
+          - 'GET /api/products -> 200'
+          - 'GET /api/products/prod-\d -> 200'
+      - id: unknown-id
+        idea: >-
+          Ask for a product that does not exist.
+        factor: interfaces
+        criterion: reliability
+        technique: domain
+        evidence:
+          - 'GET /api/products/[^ ]+ -> 404'
+      - id: valid-order
+        idea: >-
+          Place a valid order for two products and recompute the total with 10% tax.
+        factor: function
+        criterion: capability
+        technique: claims
+        evidence:
+          - 'POST /api/orders .*"productId".*"productId".*-> 201'
+      - id: invalid-fields
+        idea: >-
+          Send an invalid email, ZIP and quantity, one at a time, and check the error
+          details.
+        factor: data
+        criterion: reliability
+        technique: domain
+        evidence:
+          - 'POST /api/orders .*-> \d+'
+          - 'POST /api/orders .*-> \d+'
+          - 'POST /api/orders .*-> \d+'
+      - id: malformed-body
+        idea: >-
+          Send an empty body and malformed JSON.
+        factor: data
+        criterion: reliability
+        technique: stress
+        evidence:
+          - 'POST /api/orders( <not JSON>.*)? -> '
+      - id: wrong-method
+        idea: >-
+          Call a route with a method it does not support.
+        factor: interfaces
+        criterion: reliability
+        technique: claims
+        evidence:
+          - '((PUT|PATCH|DELETE) /api/|GET /api/orders|POST /api/products)'
+      - id: review-routes
+        idea: >-
+          Get a product's review and its summary, for a known and an unknown id.
+        factor: interfaces
+        criterion: capability
+        technique: function
+        evidence:
+          - 'GET /api/products/[^/ ]+/review(-summary)? -> 200'
+          - 'GET /api/products/[^/ ]+/review(-summary)? -> 404'
