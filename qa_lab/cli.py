@@ -1,4 +1,4 @@
-"""Command line: `qa-lab explore | eval | calibrate-judge | heal | bench`."""
+"""Command line: `qa-lab explore | campaign | eval | calibrate-judge | heal | bench`."""
 
 from __future__ import annotations
 
@@ -37,6 +37,46 @@ def cmd_explore(args: argparse.Namespace, settings: Settings) -> int:
     report = explore_and_verify(settings, agent, verifier, args.charter, faults, out, persona, target)
     print(
         f"{len(report.confirmed)} confirmed of {len(report.findings)} findings. Report: {out / 'report.md'}"
+    )
+    return 0
+
+
+def cmd_campaign(args: argparse.Namespace, settings: Settings) -> int:
+    from qa_lab.campaign import Campaign, write_report, write_tests
+    from qa_lab.testgen.generator import PAGE_OBJECTS
+
+    target = load_target(args.target or settings.target)
+    faults = _faults(args.faults) or settings.faults
+    if faults and target.fault_cookie is None:
+        raise ConfigError(f"target {target.name} has no seeded faults to switch on")
+    for name, charter in target.charters.items():
+        if charter.persona not in PERSONAS:
+            raise ConfigError(f"charter {name} names an unknown persona {charter.persona!r}")
+    if args.gen_test and not (Path.cwd() / PAGE_OBJECTS).exists():
+        print(f"Run qa-lab campaign --gen-test from the project root: {PAGE_OBJECTS} not found.")
+        return 2
+    if not args.yes:
+        print(
+            f"The campaign explores {target.name} for up to {args.budget} steps, about one model call each, "
+            "plus the calls that verify findings. Re-run with --yes to start it."
+        )
+        return 2
+    out = run_dir(settings, f"campaign-{target.name}")
+    judge = make_model(settings.judge_model)
+    report = Campaign(
+        settings,
+        make_model(settings.agent_model, settings.agent_effort),
+        judge,
+        target,
+        args.budget,
+        out,
+        faults,
+    ).run()
+    if args.gen_test:
+        write_tests(report, make_model(settings.testgen_model), Path.cwd(), settings.base_url)
+        write_report(report, out)
+    print(
+        f"{len(report.bugs)} distinct bugs. Stopped: {report.stopped_because}. Report: {out / 'campaign.md'}"
     )
     return 0
 
@@ -219,6 +259,18 @@ def build_parser() -> argparse.ArgumentParser:
     explore.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
     explore.add_argument("--persona", choices=sorted(PERSONAS), help="Default: the charter's own persona")
     explore.set_defaults(func=cmd_explore)
+
+    campaign = sub.add_parser(
+        "campaign", help="Explore charter after charter, least tried first, and report distinct bugs"
+    )
+    campaign.add_argument("--target", help="As for explore")
+    campaign.add_argument("--budget", type=int, default=150, help="Exploration steps for the whole campaign")
+    campaign.add_argument("--faults", help="Comma-separated seeded fault ids to switch on")
+    campaign.add_argument(
+        "--gen-test", action="store_true", help="Then turn each distinct bug into a regression test"
+    )
+    campaign.add_argument("--yes", action="store_true", help="Confirm the model spend")
+    campaign.set_defaults(func=cmd_campaign)
 
     targets = sub.add_parser("targets", help="List the targets, their charters, and the personas")
     targets.set_defaults(func=cmd_targets)
