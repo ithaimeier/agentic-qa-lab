@@ -8,6 +8,7 @@ claim. Findings that do not reproduce stay in the report, marked as such.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 
@@ -15,7 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from qa_lab.agent.models import Action, Finding, RunReport
 from qa_lab.agent.tools import Driver
-from qa_lab.browser import ActionError
+from qa_lab.browser import XSS_CANARY, ActionError, Signal
 from qa_lab.llm import ChatModel, ModelError
 
 DriverFactory = Callable[[], AbstractContextManager[Driver]]
@@ -32,6 +33,22 @@ Injected markup that the page shows as text was escaped, which is correct. It ra
 if a [script-injection] signal says so.
 Base the decision only on the evidence given. If the evidence is insufficient to tell, answer
 reproduced=false and say what is missing. Order ids and timestamps differ between sessions; ignore that."""
+
+
+# A claim that injected markup ran is settled by the canary, not by reading the page: a model that
+# sees the payload's text on the page tends to call it a working attack.
+SCRIPT_CLAIM = re.compile(
+    rf"\bxss\b|cross[- ]site scripting|script injection|{re.escape(XSS_CANARY)}", re.IGNORECASE
+)
+NO_SCRIPT_RAN = (
+    "Rejected in code, without a model: the finding claims that injected markup ran as script, and "
+    "the replay raised no script-injection signal."
+)
+
+
+def lacks_script_proof(finding: Finding, signals: list[Signal]) -> bool:
+    claims_script = SCRIPT_CLAIM.search(f"{finding.title}\n{finding.actual}") is not None
+    return claims_script and all(signal.kind != "script-injection" for signal in signals)
 
 
 class Verdict(BaseModel):
@@ -114,11 +131,14 @@ def verify_findings(report: RunReport, model: ChatModel, new_driver: DriverFacto
         with new_driver() as driver:
             log = replay(driver, report.actions[: finding.after_action], finding.page)
             snapshot = driver.snapshot()
-            signals = [signal.describe() for signal in driver.new_signals()]
+            signals = driver.new_signals()
+        if lacks_script_proof(finding, signals):
+            finding.verification, finding.verification_note = "not-reproduced", NO_SCRIPT_RAN
+            continue
         try:
             verdict, _ = model.structured(
                 system=VERIFIER_SYSTEM,
-                prompt=_evidence(finding, spec, log, snapshot, signals),
+                prompt=_evidence(finding, spec, log, snapshot, [s.describe() for s in signals]),
                 schema=Verdict,
             )
         except ModelError as error:

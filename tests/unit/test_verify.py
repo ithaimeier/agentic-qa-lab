@@ -3,10 +3,12 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+import pytest
 from pydantic import BaseModel
 
 from qa_lab.agent.models import Action, Finding, RunReport, RunStats
-from qa_lab.agent.verify import Verdict, replay, verify_findings
+from qa_lab.agent.verify import NO_SCRIPT_RAN, Verdict, replay, verify_findings
+from qa_lab.browser import XSS_CANARY, Signal
 from qa_lab.llm import ScriptedModel
 from tests.unit.fakes import FakeDriver
 
@@ -121,3 +123,50 @@ def test_replay_waits_once_for_a_page_that_never_comes() -> None:
     log = replay(driver, [*PURCHASE, PURCHASE[2]], end_page="/success")
     assert driver.calls.count("wait_for_path /success") == 1
     assert len(log) == 4
+
+
+def _verify_claim(title: str, actual: str, *signals: Signal) -> tuple[Finding, int]:
+    """Verifies one claim with a model that believes everything; returns it and the model calls made."""
+    driver = FakeDriver(pages={"/": "", "/cart": ""})
+    calls = 0
+
+    @contextmanager
+    def new_driver() -> Iterator[FakeDriver]:
+        for signal in signals:
+            driver.emit(signal)
+        yield driver
+
+    def reply(prompt: str, schema: type[BaseModel]) -> BaseModel:
+        nonlocal calls
+        calls += 1
+        return Verdict(reproduced=True, reason="looks like it ran")
+
+    report = _report()
+    report.findings[0].title, report.findings[0].actual = title, actual
+    verify_findings(report, ScriptedModel(structured_reply=reply), new_driver, "")
+    return report.findings[0], calls
+
+
+@pytest.mark.parametrize(
+    ("title", "actual"),
+    [
+        ("Reflected XSS on the confirmation page", "The name is rendered."),
+        ("Cross-Site Scripting via the name parameter", "The payload is on the page."),
+        ("The name is not escaped", f"The page shows <img onerror=\"console.log('{XSS_CANARY}')\">"),
+    ],
+)
+def test_a_script_claim_without_the_signal_is_rejected_without_a_model(title: str, actual: str) -> None:
+    finding, calls = _verify_claim(title, actual, Signal("console-error", "404 for /x", "/success"))
+    assert (finding.verification, finding.verification_note) == ("not-reproduced", NO_SCRIPT_RAN)
+    assert calls == 0
+
+
+def test_a_script_claim_with_the_signal_still_needs_the_verifier() -> None:
+    signal = Signal("script-injection", "injected markup ran as script", "/success")
+    finding, calls = _verify_claim("Reflected XSS", "The payload ran.", signal)
+    assert (finding.verification, calls) == ("confirmed", 1)
+
+
+def test_other_security_claims_do_not_need_the_signal() -> None:
+    finding, calls = _verify_claim("Server trusts a client price", "The order total is $0.01.")
+    assert (finding.verification, calls) == ("confirmed", 1)
